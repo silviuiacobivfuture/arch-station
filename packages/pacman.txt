@@ -117,3 +117,130 @@ dosfstools           # mkfs.vfat for the ARCHSTATION partition
 gptfdisk             # sgdisk
 qemu-base            # VM tests
 edk2-ovmf            # UEFI firmware for the VM
+
+# --- core tools (missing basics; lsof/net-tools/pandoc+lynx back killp, ports, rmd)
+lsof
+net-tools
+pandoc-cli
+lynx
+zip
+7zip
+usbutils
+dmidecode
+inxi
+bind
+inetutils
+traceroute
+mtr
+whois
+iw
+ethtool
+man-pages
+fwupd
+trash-cli
+ncdu
+duf
+wireguard-tools
+
+# --- fonts: base coverage (Latin, CJK, metric-compatible with Office fonts)
+noto-fonts
+noto-fonts-cjk
+ttf-dejavu
+ttf-liberation
+
+# --- dev tooling
+shellcheck
+shfmt
+lazygit
+git-lfs
+pre-commit
+strace
+perf
+sysstat
+iotop
+powertop
+yq
+hyperfine
+tokei
+go
+rustup
+clang
+cmake
+ninja
+pnpm
+
+# --- network / remote
+nmap
+tcpdump
+iperf3
+bandwhich
+sshfs
+rclone
+
+# --- secrets
+age
+sops
+keepassxc
+pass
+
+# --- kubernetes / cloud / IaC (google-cloud-cli is in aur.txt)
+k9s
+kubectx
+opentofu
+terraform
+ansible
+aws-cli-v2
+azure-cli
+
+# --- containers / VMs (libvirtd is socket-activated)
+podman
+virt-manager
+libvirt
+dnsmasq
+
+# --- media / documents
+mpv
+imagemagick
+gimp
+inkscape
+obs-studio
+peek
+zathura
+zathura-pdf-mupdf
+poppler
+qpdf
+libreoffice-fresh
+thunderbird
+
+# --- printing / scanning (cups is socket-activated)
+cups
+system-config-printer
+sane
+simple-scan
+
+# --- i3 extras: hide idle cursor, rofi calc/emoji, scripting, media keys, layout saving (i3-save-tree)
+unclutter
+rofi-calc
+rofi-emoji
+python-i3ipc
+xdotool
+xorg-xev
+xorg-xwininfo
+xorg-xkill
+wmctrl
+xsel
+playerctl
+pamixer
+perl-anyevent-i3
+perl-json-xs
+
+# --- Arch extras: command-not-found, AUR rebuild check, offline wiki, mirrors, snapshots
+pkgfile
+rebuild-detector
+arch-wiki-lite
+reflector
+timeshift
+expac
+fastfetch
+glow
+yazi

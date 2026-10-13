@@ -31,6 +31,7 @@ while IFS= read -r u; do
     *) check "unit $u enabled" systemctl is-enabled "$u" ;;
   esac
 done < <(list "$R/services.txt")
+check "user in libvirt group" bash -c "id -nG | grep -qw libvirt"
 check "docker installed but NOT enabled" bash -c '! systemctl is-enabled docker.service'
 check "firewall: input policy drop" bash -c "sudo nft list chain inet filter input | grep -q 'policy drop'"
 check "firewall survives restart" bash -c "sudo systemctl restart nftables && sleep 1 && sudo nft list chain inet filter input | grep -q 'policy drop'"

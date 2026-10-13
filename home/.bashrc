@@ -63,6 +63,10 @@ fi
 # Arch: read the news before upgrading, list packages with known CVEs
 alias update='paru -Pw; read -rp "Upgrade now? [y/N] " a; [ "$a" = y ] && paru'
 alias cves='arch-audit --upgradable'
+# unknown command -> "it's in package X" (pkgfile database, refreshed daily by pkgfile-update.timer)
+[ -f /usr/share/doc/pkgfile/command-not-found.bash ] && . /usr/share/doc/pkgfile/command-not-found.bash
+# recoverable delete: `del file` moves to trash (`trash-list`, `trash-restore`)
+command -v trash-put >/dev/null && alias del='trash-put'
 
 export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ssh-agent.socket"
 export TERMINAL=xfce4-terminal

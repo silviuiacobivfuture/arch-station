@@ -19,6 +19,11 @@ gitignored `personal/` overlay that travels on the USB stick next to the repo. S
   tmux, btop, tldr, plocate, restic, starship prompt, ssh-agent (keys added on first use).
 - **Desktop helpers**: gammastep night light, udiskie USB auto-mount, autotiling,
   drop-down terminal, CopyQ clipboard history, flameshot + region screenshot to clipboard.
+- **Toolbox** (`packages/pacman.txt`, grouped): network diagnostics (dig, mtr, nmap, tcpdump,
+  iperf3), hardware info, firmware updates (fwupd), dev toolchains (go, rustup, clang, pnpm),
+  linters, Kubernetes/cloud/IaC CLIs, podman + virt-manager, media and office apps, printing,
+  password managers, Arch helpers (pkgfile command-not-found, rebuild-detector, downgrade,
+  offline wiki `wiki-search`, timeshift).
 - **Streaming client**: Moonlight (Flatpak) with Intel VAAPI hardware decoding, Wi-Fi
   power-save off to avoid stutter.
 
@@ -32,6 +37,12 @@ gitignored `personal/` overlay that travels on the USB stick next to the repo. S
 | `Super+Shift+s` / `Print` | region screenshot to clipboard / flameshot |
 | `Ctrl+Shift+x` | pass all keys through to a Moonlight stream |
 | brightness keys | brightness with on-screen gauge (never below 5%) |
+| `Super+c` / `Super+.` | calculator / emoji picker (rofi) |
+| `Ctrl+Super+v` | clipboard history (CopyQ) |
+| `Super+,` / `Super+Shift+,` | show last notification again / dismiss all |
+| `Super+Shift+Escape` | power menu (lock, suspend, log out, reboot, shut down) |
+| `Super+Ctrl+x` | click a window to kill it |
+| media keys | play/pause, next, previous (playerctl) |
 
 ## Layout
 

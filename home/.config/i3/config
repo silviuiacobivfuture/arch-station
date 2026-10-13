@@ -319,5 +319,19 @@ exec --no-startup-id gammastep                      # night light, config in ~/.
 bindsym $mod+n exec --no-startup-id pkill -USR1 -x gammastep   # night light on/off (e.g. for gaming)
 bindsym $mod+grave exec --no-startup-id xfce4-terminal --drop-down   # drop-down terminal
 
+# --- i3 extras (2026-10-14) ---
+exec --no-startup-id unclutter --timeout 3 --jitter 10 --ignore-scrolling   # hide idle mouse cursor
+bindsym $mod+c exec --no-startup-id rofi -show calc -modi calc -no-show-match -no-sort   # calculator
+bindsym $mod+period exec --no-startup-id rofi -show emoji -modi emoji                     # emoji picker
+bindsym Control+$mod+v exec --no-startup-id copyq toggle                                  # clipboard history
+bindsym $mod+comma exec --no-startup-id dunstctl history-pop                              # re-show last notification
+bindsym $mod+Shift+comma exec --no-startup-id dunstctl close-all                          # dismiss notifications
+bindsym $mod+Shift+Escape exec --no-startup-id ~/.local/bin/rofi-power                    # power menu
+bindsym $mod+Ctrl+x exec --no-startup-id xkill                                            # click a window to kill it
+bindsym XF86AudioPlay exec --no-startup-id playerctl play-pause
+bindsym XF86AudioPause exec --no-startup-id playerctl play-pause
+bindsym XF86AudioNext exec --no-startup-id playerctl next
+bindsym XF86AudioPrev exec --no-startup-id playerctl previous
+
 # Machine/person-specific bindings (not in the repo): ~/.config/i3/config.d/*.conf
 include ~/.config/i3/config.d/*.conf

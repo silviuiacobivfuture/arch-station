@@ -8,3 +8,7 @@ nftables.service
 fstrim.timer
 paccache.timer
 user:ssh-agent.socket
+pkgfile-update.timer
+fwupd-refresh.timer
+cups.socket
+libvirtd.socket

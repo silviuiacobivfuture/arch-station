@@ -2,3 +2,5 @@
 # paru = AUR helper for later use, compiled from source so it matches the installed pacman.
 brave-bin
 paru
+downgrade          # roll a package back to a cached/archived version
+google-cloud-cli

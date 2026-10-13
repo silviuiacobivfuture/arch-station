@@ -87,6 +87,11 @@ step_dotfiles() {
 step_system() {
   log "system files: system/ -> / (power, firewall, Wi-Fi)"
   install_tree "$HERE/system" "$HERE/system.list" "" sudo
+  # Legacy override from the first laptop setup: its ExecStop ran right after every start and
+  # removed the firewall rules again (stock nftables.service is oneshot without RemainAfterExit).
+  if [ -d /etc/systemd/system/nftables.service.d ]; then
+    sudo rm -rf /etc/systemd/system/nftables.service.d && sudo systemctl daemon-reload
+  fi
   sudo udevadm control --reload-rules
   sudo systemd-tmpfiles --create /etc/tmpfiles.d/pcie-aspm.conf || true
   sudo nmcli general reload conf 2>/dev/null || true
@@ -103,7 +108,9 @@ step_services() {
     esac
   done < <(list "$HERE/services.txt")
   sudo systemctl restart nftables.service
-  getent group docker >/dev/null && sudo usermod -aG docker "$USER"
+  local g; for g in docker libvirt; do getent group "$g" >/dev/null && sudo usermod -aG "$g" "$USER"; done
+  # first command-not-found database (afterwards pkgfile-update.timer refreshes it daily)
+  [ -d /var/cache/pkgfile ] && [ -n "$(ls -A /var/cache/pkgfile 2>/dev/null)" ] || sudo pkgfile -u || true
 }
 
 step_desktop() {
@@ -120,6 +127,10 @@ step_desktop() {
     mv "$HOME/.ssh/config.new" "$HOME/.ssh/config"; chmod 600 "$HOME/.ssh/config"
   fi
   git -C "$HERE" config core.hooksPath tools/hooks 2>/dev/null || true
+  # rustup ships no toolchain; give it the stable one so cargo/rustc work
+  if command -v rustup >/dev/null && ! rustup toolchain list 2>/dev/null | grep -q stable; then
+    rustup default stable || warn "rustup default stable failed (offline?)"
+  fi
 }
 
 step_personal() {
@@ -213,7 +224,8 @@ step_finish() {
   [ -d "$BACKUP" ] && echo "  Replaced files were backed up to $BACKUP"
   cat <<MSG
   - Log out and back in (Super+Shift+e) so i3, the bar, fonts and the docker group apply.
-  - Night light: Super+n   Drop-down terminal: Super+\`   Lock: Super+Escape
+  - Night light: Super+n   Drop-down terminal: Super+\`   Lock: Super+Escape   Power menu: Super+Shift+Escape
+  - Calculator: Super+c   Emoji: Super+.   Clipboard: Ctrl+Super+v   Notifications: Super+, (history)
   - Updates: \`update\` (shows Arch news first), \`cves\` for packages with known CVEs.
   - Optional: Claude Code ->  curl -fsSL https://claude.ai/install.sh | bash
   - Monitor layout: arandr, then save; autorandr --save docked / mobile

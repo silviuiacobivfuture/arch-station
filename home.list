@@ -31,3 +31,4 @@ Pictures/Wallpapers/sonar.png
 Pictures/Wallpapers/contours.py
 Pictures/Wallpapers/series.py
 .config/git/config
+.local/bin/rofi-power
