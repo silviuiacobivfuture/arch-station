@@ -23,6 +23,10 @@ DEV="${1:-}"
 [ "$(lsblk -dno TRAN "$DEV")" = "usb" ] || { echo "$DEV is not a USB device — refusing."; exit 1; }
 [ "$(lsblk -dno TYPE "$DEV")" = "disk" ] || { echo "$DEV is not a whole disk (give /dev/sdX, not a partition)."; exit 1; }
 
+for t in sgdisk mkfs.vfat partprobe curl sha256sum; do
+  command -v "$t" >/dev/null || { echo "missing $t: sudo pacman -S --needed gptfdisk dosfstools parted curl"; exit 1; }
+done
+
 mkdir -p "$CACHE"; cd "$CACHE"
 fetch() {  # url file — skip if already cached (sha256 check below catches a bad cache; delete ./cache to redo)
   [ -s "$2" ] && return 0

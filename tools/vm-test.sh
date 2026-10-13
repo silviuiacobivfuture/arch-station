@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# vm-test.sh: end-to-end test of the whole station in a throwaway VM, no USB stick needed.
+#
+#   tools/vm-test.sh            # install -> bootstrap -> verify -> screenshot (40-90 min, ~4 GB download)
+#   tools/vm-test.sh verify     # re-run only the checks against the VM disk from the last run
+#
+# 1. Boots the official Arch ISO (sha256-verified, cached in ./cache) with UEFI firmware.
+# 2. The ISO's own `script=` hook runs install/live-install.sh exactly as on the stick:
+#    hostname + password prompts answered, archinstall run unattended on the VM disk.
+# 3. Boots the installed system, runs the FULL bootstrap.sh over SSH as the user, with a
+#    synthetic personal overlay + dummy secrets (no real keys or hosts ever enter the VM).
+# 4. Verifies packages, dotfiles, system files, services, firewall, kernels, overlay, secrets.
+# 5. Logs in graphically (lightdm autologin, test only) and saves a screenshot.
+#
+# Needs: qemu-base, edk2-ovmf, KVM. No root. Work dir: ${VMTEST_DIR:-~/.cache/arch-station-vmtest}
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+W="${VMTEST_DIR:-$HOME/.cache/arch-station-vmtest}"
+CACHE="$ROOT/cache"
+SSH_PORT=2299 HTTP_PORT=8799 PW=vmtest
+mkdir -p "$W" "$CACHE"
+
+log()  { printf '\n\033[1;36m[vm-test %(%H:%M:%S)T] %s\033[0m\n' -1 "$*"; }
+die()  { printf '\033[1;31m[vm-test] %s\033[0m\n' "$*"; exit 1; }
+for t in qemu-system-x86_64 qemu-img bsdtar curl python3 ssh ssh-keygen gpg; do command -v $t >/dev/null || die "missing $t (sudo pacman -S qemu-base edk2-ovmf)"; done
+[ -w /dev/kvm ] || die "/dev/kvm not writable"
+OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
+[ -f "$OVMF_CODE" ] || die "UEFI firmware missing: sudo pacman -S edk2-ovmf"
+
+SSH=(ssh -p "$SSH_PORT" -i "$W/id_test" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 dev@127.0.0.1)
+QEMU_COMMON=(-enable-kvm -cpu host -m 6144 -smp 4 -machine q35
+  -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE"
+  -drive if=pflash,format=raw,file="$W/vars.fd"
+  -drive file="$W/disk.qcow2",if=virtio,format=qcow2
+  -vga std -display none -monitor unix:"$W/monitor.sock",server,nowait)
+
+wait_ssh() {  # <timeout-s>
+  local t=0; until "${SSH[@]}" true 2>/dev/null; do sleep 5; t=$((t+5)); [ $t -lt "$1" ] || return 1; done
+}
+screenshot() {  # <out.png>
+  python3 - "$W/monitor.sock" "$W/shot.ppm" <<'PY'
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(65536)
+s.sendall(f"screendump {sys.argv[2]}\n".encode()); time.sleep(2); s.close()
+PY
+  uv run -q --with pillow python -c "from PIL import Image; import sys; Image.open('$W/shot.ppm').save('$1')" 2>/dev/null \
+    || cp "$W/shot.ppm" "${1%.png}.ppm"
+}
+stop_vm() { [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true; rm -f "$W/qemu.pid"; }
+trap 'stop_vm; [ -n "${HTTP_PID:-}" ] && kill "$HTTP_PID" 2>/dev/null || true' EXIT
+
+boot_disk() {
+  qemu-system-x86_64 "${QEMU_COMMON[@]}" -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22 \
+    -serial file:"$W/serial-disk.log" -daemonize -pidfile "$W/qemu.pid"
+  wait_ssh 300 || die "installed system did not come up on ssh (see $W/serial-disk.log)"
+}
+
+phase_install() {
+  log "ISO: latest Arch (sha256-verified, cached in cache/)"
+  local mir=https://geo.mirror.pkgbuild.com/iso/latest iso
+  curl -fsSL "$mir/sha256sums.txt" -o "$CACHE/arch-sha256sums.txt"
+  iso="$(awk '/archlinux-[0-9.]+-x86_64\.iso$/{print $2; exit}' "$CACHE/arch-sha256sums.txt")"
+  [ -s "$CACHE/$iso" ] || curl -fL --retry 3 -o "$CACHE/$iso.part" "$mir/$iso" && { [ -s "$CACHE/$iso" ] || mv "$CACHE/$iso.part" "$CACHE/$iso"; }
+  (cd "$CACHE" && grep " $iso\$" arch-sha256sums.txt | sha256sum -c --quiet -)
+  rm -rf "$W/iso" && mkdir -p "$W/iso"
+  bsdtar -xf "$CACHE/$iso" -C "$W/iso" arch/boot/x86_64/vmlinuz-linux arch/boot/x86_64/initramfs-linux.img 'loader/entries/*'
+  local opts; opts="$(grep -h '^options' "$W"/iso/loader/entries/*x86_64-linux.conf | head -1 | sed 's/^options *//')"
+
+  log "bundle: repo (git-tracked files) + synthetic personal overlay + dummy secrets"
+  rm -rf "$W/http" && mkdir -p "$W/http/arch-station"
+  (cd "$ROOT" && git ls-files -co --exclude-standard -z | xargs -0 -I{} cp --parents {} "$W/http/arch-station/")
+  cp -a "$ROOT/.git" "$W/http/arch-station/.git"
+  local P="$W/http/arch-station/personal"; mkdir -p "$P/home/.config/i3/config.d" "$P/stage/home/dev/.ssh"
+  printf '.bashrc.local\n.config/i3/config.d/personal.conf\n' > "$P/home.list"
+  echo "alias vmtest-overlay='echo overlay ok'" > "$P/home/.bashrc.local"
+  echo "# vm-test personal bindings" > "$P/home/.config/i3/config.d/personal.conf"
+  echo "# TAILNET_LOGIN_SERVER unset: tailnet step must skip" > "$P/config.env"
+  echo "dummy-key-material" > "$P/stage/home/dev/.ssh/id_vmtest"
+  echo "$PW" > "$W/passfile"
+  tar -C "$P/stage" -cf - home | gpg --batch --yes --pinentry-mode loopback --passphrase-file "$W/passfile" \
+      --symmetric --cipher-algo AES256 -o "$P/secrets.tar.gpg"
+  rm -rf "$P/stage"
+  [ -f "$W/id_test" ] || ssh-keygen -q -t ed25519 -N '' -f "$W/id_test"
+  cp "$W/id_test.pub" "$W/http/id_test.pub"
+  tar -C "$W/http" -czf "$W/http/bundle.tgz" arch-station
+
+  cat > "$W/http/run.sh" <<RUN
+#!/bin/bash
+# Runs inside the Arch live ISO via the script= boot parameter.
+exec > >(tee /dev/ttyS0) 2>&1
+set -x
+H=http://10.0.2.2:$HTTP_PORT
+mkdir -p /root/usb && curl -fsS \$H/bundle.tgz | tar -xzf - -C /root/usb
+# archinstall's own layout suggestion for the VM disk (= "best-effort default layout" in the menu)
+python3 - <<'PY' > /root/disk.json
+import json
+from pathlib import Path
+from archinstall.lib.disk.device_handler import device_handler
+from archinstall.lib.interactions.disk_conf import suggest_single_disk_layout
+from archinstall.lib.models.device import DiskLayoutConfiguration, DiskLayoutType, FilesystemType
+dev = device_handler.get_device(Path('/dev/vda'))
+mod = suggest_single_disk_layout(dev, filesystem_type=FilesystemType.Ext4, separate_home=False)
+print(json.dumps(DiskLayoutConfiguration(config_type=DiskLayoutType.Default, device_modifications=[mod]).json()))
+PY
+cat /root/disk.json
+printf 'arch-station\n$PW\n$PW\n\n' | ARCH_STATION_DISK_JSON=/root/disk.json bash /root/usb/arch-station/install/live-install.sh
+rc=\$?
+# test-only access: ssh key + passwordless sudo for dev, sshd on
+T=/mnt; [ -f \$T/etc/arch-release ] || T=/mnt/archinstall
+install -d -m 700 -o 1000 -g 1000 \$T/home/dev/.ssh
+curl -fsS \$H/id_test.pub > \$T/home/dev/.ssh/authorized_keys
+chown 1000:1000 \$T/home/dev/.ssh/authorized_keys; chmod 600 \$T/home/dev/.ssh/authorized_keys
+echo 'dev ALL=(ALL) NOPASSWD: ALL' > \$T/etc/sudoers.d/99-vmtest; chmod 440 \$T/etc/sudoers.d/99-vmtest
+arch-chroot \$T pacman -S --noconfirm --needed openssh && arch-chroot \$T systemctl enable sshd
+echo "VMTEST-INSTALL-RC=\$rc"
+sync; poweroff
+RUN
+  chmod +x "$W/http/run.sh"
+
+  log "phase 1: live ISO -> install/live-install.sh -> archinstall (unattended), ~10-20 min"
+  (cd "$W/http" && exec python3 -m http.server -b 127.0.0.1 "$HTTP_PORT" >/dev/null 2>&1) & HTTP_PID=$!
+  rm -f "$W/disk.qcow2"; qemu-img create -q -f qcow2 "$W/disk.qcow2" 32G
+  cp "$OVMF_VARS" "$W/vars.fd"
+  timeout 3600 qemu-system-x86_64 "${QEMU_COMMON[@]}" -nic user,model=virtio-net-pci \
+    -cdrom "$CACHE/$iso" -kernel "$W/iso/arch/boot/x86_64/vmlinuz-linux" -initrd "$W/iso/arch/boot/x86_64/initramfs-linux.img" \
+    -append "$opts script=http://10.0.2.2:$HTTP_PORT/run.sh console=tty0 console=ttyS0,115200" \
+    -serial file:"$W/serial-install.log" || die "phase 1 VM failed/timed out (see $W/serial-install.log)"
+  kill "$HTTP_PID" 2>/dev/null || true; HTTP_PID=""
+  grep -a 'VMTEST-INSTALL-RC=0' "$W/serial-install.log" >/dev/null || die "live-install.sh failed (see $W/serial-install.log)"
+  log "phase 1 ok: installed"
+}
+
+phase_bootstrap() {
+  log "phase 2: boot installed system, run bootstrap.sh (full), ~20-60 min"
+  boot_disk
+  "${SSH[@]}" 'cat > /tmp/pass' < "$W/passfile"
+  "${SSH[@]}" 'cd ~/arch-station && SECRETS_PASSFILE=/tmp/pass ./bootstrap.sh' 2>&1 | tee "$W/bootstrap.log" | grep -E '^\S*==>|!!|error|Error' || true
+  [ "${PIPESTATUS[0]}" -eq 0 ] || die "bootstrap.sh failed (see $W/bootstrap.log)"
+  stop_vm; sleep 3
+  log "phase 2 ok: bootstrap finished"
+}
+
+phase_verify() {
+  log "phase 3: verify"
+  [ -f "$W/qemu.pid" ] || boot_disk
+  "${SSH[@]}" 'bash -s' < "$ROOT/tools/vm-verify.sh" | tee "$W/verify.log"
+  local fails; fails=$(grep -c '^FAIL' "$W/verify.log" || true)
+
+  log "phase 4: graphical login screenshot (lightdm autologin, test only)"
+  "${SSH[@]}" "sudo sed -i 's/^#\?autologin-user=.*/autologin-user=dev/; s/^#\?autologin-session=.*/autologin-session=i3/' /etc/lightdm/lightdm.conf; sudo groupadd -f autologin; sudo gpasswd -a dev autologin >/dev/null; sudo systemctl restart lightdm"
+  sleep 25; screenshot "$W/desktop.png"
+  "${SSH[@]}" "DISPLAY=:0 xfce4-terminal >/dev/null 2>&1 & sleep 6; DISPLAY=:0 rofi -show drun >/dev/null 2>&1 & sleep 3" || true
+  screenshot "$W/desktop-apps.png"
+  stop_vm
+  echo
+  echo "screenshots: $W/desktop.png  $W/desktop-apps.png"
+  if [ "$fails" -gt 0 ]; then die "$fails check(s) FAILED (see $W/verify.log)"; fi
+  log "ALL CHECKS PASSED"
+}
+
+case "${1:-all}" in
+  all)       phase_install; phase_bootstrap; phase_verify ;;
+  bootstrap) phase_bootstrap; phase_verify ;;
+  verify)    phase_verify ;;
+  *) die "usage: $0 [all|bootstrap|verify]" ;;
+esac

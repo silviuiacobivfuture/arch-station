@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# vm-verify.sh: checks that a machine matches the repo. Runs ON the target as the user
+# (tools/vm-test.sh pipes it over SSH; also usable by hand: bash ~/arch-station/tools/vm-verify.sh).
+# Prints PASS/FAIL lines; exit code = number of failures.
+R="${R:-$HOME/arch-station}"
+fails=0
+pass() { echo "PASS $*"; }
+fail() { echo "FAIL $*"; fails=$((fails+1)); }
+check() { local label="$1"; shift; if "$@" >/dev/null 2>&1; then pass "$label"; else fail "$label"; fi; }
+list() { grep -vE '^\s*(#|$)' "$1" | awk '{print $1}'; }
+
+# packages
+missing=$(for p in $(list "$R/packages/pacman.txt") $(list "$R/packages/aur.txt"); do pacman -Qq "$p" >/dev/null 2>&1 || pacman -Qqg "$p" >/dev/null 2>&1 || echo "$p"; done)
+[ -z "$missing" ] && pass "all pacman+AUR packages installed" || fail "packages missing: $(echo $missing)"
+for a in $(list "$R/packages/flatpak.txt"); do check "flatpak $a" flatpak info "$a"; done
+check "kernel linux-lts installed" pacman -Q linux-lts
+check "boot menu has linux-lts entry" bash -c "sudo bootctl list 2>/dev/null | grep -q 'vmlinuz-linux-lts'"
+
+# files
+bad=""; while IFS= read -r f; do cmp -s "$R/home/$f" "$HOME/$f" || bad="$bad $f"; done < <(list "$R/home.list")
+[ -z "$bad" ] && pass "dotfiles match repo ($(list "$R/home.list" | wc -l) files)" || fail "dotfiles differ:$bad"
+bad=""; while IFS= read -r f; do sudo cmp -s "$R/system/$f" "/$f" || bad="$bad /$f"; done < <(list "$R/system.list")
+[ -z "$bad" ] && pass "system files match repo" || fail "system files differ:$bad"
+check "scripts in ~/.local/bin executable" bash -c 'for f in ~/.local/bin/*; do [ -x "$f" ] || exit 1; done'
+
+# services
+while IFS= read -r u; do
+  case "$u" in
+    user:*) check "user unit ${u#user:} enabled" systemctl --user is-enabled "${u#user:}" ;;
+    *.timer) check "timer $u active" systemctl is-active "$u" ;;
+    *) check "unit $u enabled" systemctl is-enabled "$u" ;;
+  esac
+done < <(list "$R/services.txt")
+check "docker installed but NOT enabled" bash -c '! systemctl is-enabled docker.service'
+check "firewall: input policy drop" bash -c "sudo nft list chain inet filter input | grep -q 'policy drop'"
+check "firewall survives restart" bash -c "sudo systemctl restart nftables && sleep 1 && sudo nft list chain inet filter input | grep -q 'policy drop'"
+check "power profile rule loaded" test -f /etc/udev/rules.d/99-power-profile.rules
+check "zram swap active" bash -c "swapon --show | grep -q zram"
+
+# desktop config sanity
+check "i3 config valid (with include)" i3 -C -c "$HOME/.config/i3/config"
+check "font: SpaceMono Nerd Font" bash -c "fc-list | grep -q 'SpaceMono Nerd Font'"
+check "bashrc loads cleanly" bash -c 'bash -ic "type z && type ll" 2>&1 | grep -q "is aliased\|function"'
+check "git uses delta" bash -c '[ "$(git config core.pager)" = delta ]'
+check "ssh AddKeysToAgent" grep -q AddKeysToAgent "$HOME/.ssh/config"
+check "pre-commit hook path set in repo" bash -c "[ \"\$(git -C $R config core.hooksPath)\" = tools/hooks ]"
+
+# personal overlay + secrets (vm-test uses a synthetic overlay)
+if [ -d "$R/personal" ]; then
+  check "overlay: ~/.bashrc.local installed" test -f "$HOME/.bashrc.local"
+  check "overlay: i3 personal include installed" test -f "$HOME/.config/i3/config.d/personal.conf"
+  [ -f "$R/personal/secrets.tar.gpg" ] && check "secrets: ssh key restored with mode 600" bash -c '[ -n "$(find ~/.ssh -maxdepth 1 -name "id_*" ! -name "*.pub" -perm 600)" ]'
+fi
+
+# repo hygiene
+check "repo check-clean passes" bash -c "cd $R && tools/check-clean.sh"
+
+echo "---- $fails failure(s)"
+exit "$fails"

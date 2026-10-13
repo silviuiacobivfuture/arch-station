@@ -12,7 +12,8 @@
 # Personal layer (optional, never committed): personal/, see personal.example/README.md.
 #
 # Env knobs:
-#   TS_AUTHKEY=...   tailnet pre-auth key -> joins without the browser step
+#   TS_AUTHKEY=...         tailnet pre-auth key -> joins without the browser step
+#   SECRETS_PASSFILE=...   file holding the secrets passphrase (unattended runs)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -152,7 +153,11 @@ step_secrets() {
   log "secrets: decrypting personal/secrets.tar.gpg (asks for its passphrase)"
   SECRETS_STAGE="$(mktemp -d /dev/shm/secrets.XXXXXX)"
   local stage="$SECRETS_STAGE" h
-  gpg --quiet --decrypt "$enc" | tar -xpf - -C "$stage"
+  if [ -n "${SECRETS_PASSFILE:-}" ]; then   # unattended runs (tools/vm-test.sh)
+    gpg --quiet --batch --pinentry-mode loopback --passphrase-file "$SECRETS_PASSFILE" --decrypt "$enc" | tar -xpf - -C "$stage"
+  else
+    gpg --quiet --decrypt "$enc" | tar -xpf - -C "$stage"
+  fi
 
   # ~/.ssh, ~/.config/ssh-tunnels: archive stores them under home/<user>/ of the source machine
   for h in "$stage"/home/*; do

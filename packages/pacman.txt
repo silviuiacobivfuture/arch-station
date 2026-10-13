@@ -111,3 +111,9 @@ rsync
 maim                 # region screenshot (screenshot-region)
 python-gobject       # GTK region selector (screenshot-select)
 ttf-space-mono-nerd  # UI / terminal font
+
+# --- building / testing the install stick (install/prepare-stick.sh, test-stick-in-vm.sh, tools/vm-test.sh)
+dosfstools           # mkfs.vfat for the ARCHSTATION partition
+gptfdisk             # sgdisk
+qemu-base            # VM tests
+edk2-ovmf            # UEFI firmware for the VM
