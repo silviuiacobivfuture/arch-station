@@ -10,9 +10,10 @@ list() { grep -vE '^\s*(#|$)' "$1" | awk '{print $1}'; }
 copy_set() {  # <list> <src-root> <dst-dir>
   local f n=0
   while IFS= read -r f; do
-    if [ ! -e "$2/$f" ] && ! { [ -z "$2" ] && sudo test -e "/$f"; }; then echo "  missing: $2/$f"; continue; fi
+    SUDO="sudo"; [ -t 0 ] || SUDO="sudo -n"
+    if [ ! -e "$2/$f" ] && ! { [ -z "$2" ] && $SUDO test -e "/$f" 2>/dev/null; }; then echo "  skipped (missing, or needs sudo): $2/$f"; continue; fi
     mkdir -p "$3/$(dirname "$f")"
-    if [ -r "$2/$f" ]; then cp -p "$2/$f" "$3/$f"; else sudo cat "$2/$f" > "$3/$f"; fi
+    if [ -r "$2/$f" ]; then cp -p "$2/$f" "$3/$f"; else $SUDO cat "$2/$f" > "$3/$f"; fi
     n=$((n+1))
   done < <(list "$1")
   echo "  $n files -> ${3#$ROOT/}/"
