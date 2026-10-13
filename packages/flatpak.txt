@@ -1,0 +1,2 @@
+# Flatpak apps from Flathub (same as on the desktop).
+com.moonlight_stream.Moonlight

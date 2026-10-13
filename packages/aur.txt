@@ -1,0 +1,4 @@
+# AUR packages, each built with makepkg by bootstrap.sh (order matters if one depends on another).
+# paru = AUR helper for later use, compiled from source so it matches the installed pacman.
+brave-bin
+paru

@@ -1,0 +1,10 @@
+# systemd units bootstrap.sh enables. "user:" prefix = systemctl --user.
+# docker is installed (packages/pacman.txt) but deliberately NOT enabled: start it when needed.
+NetworkManager.service
+bluetooth.service
+power-profiles-daemon.service
+tailscaled.service
+nftables.service
+fstrim.timer
+paccache.timer
+user:ssh-agent.socket

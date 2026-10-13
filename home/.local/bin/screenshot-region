@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Region screenshot → PNG straight into the clipboard.
+# Bound to Mod+Shift+S in ~/.config/i3/config.
+# Freezes the screen, then screenshot-select lets you pick a region with the mouse
+# (drag) or keyboard (arrows move, Ctrl+arrows drag, release Ctrl to capture).
+set -euo pipefail
+
+full=$(mktemp --suffix=.png)
+tmp=$(mktemp --suffix=.png)
+trap 'rm -f "$full" "$tmp"' EXIT
+
+# Plain full-screen grab (no --select), so slop's GL segfault on nvidia 580.x/aarch64 doesn't apply.
+maim --hidecursor "$full"
+
+# Cancelling (Esc / right-click) exits non-zero and skips the clipboard write —
+# important so we don't blank an existing clipboard.
+if "$(dirname "$0")/screenshot-select" "$full" "$tmp"; then
+    xclip -selection clipboard -t image/png -i "$tmp"
+    notify-send -t 2000 -i image-x-generic "Screenshot" "Copied to clipboard"
+fi

@@ -1,0 +1,4 @@
+.bashrc.local
+.config/i3/config.d/personal.conf
+.gitconfig
+.ssh/config

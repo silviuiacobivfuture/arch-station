@@ -1,0 +1,33 @@
+# Files under ~ that make up the station. tools/capture.sh copies them into home/,
+# bootstrap.sh installs them. One path per line, relative to ~.
+.bashrc
+.bash_aliases
+.bash_profile
+.Xresources
+.fehbg
+.config/i3/config
+.config/i3status/config
+.config/picom/picom.conf
+.config/rofi/config.rasi
+.config/dunst/dunstrc
+.config/dunst/dunstrc.d/40-night.conf
+.config/dunst/dunstrc.d/50-osd.conf
+.config/gammastep/config.ini
+.config/gtk-3.0/settings.ini
+.config/gtk-4.0/settings.ini
+.config/environment.d/ssh-agent.conf
+.config/autostart/picom.desktop
+.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml
+.local/bin/brightness-osd
+.local/bin/getnf
+.local/bin/rofi-window-switch
+.local/bin/screenshot-region
+.local/bin/screenshot-select
+Pictures/Wallpapers/aurora.png
+Pictures/Wallpapers/contours.png
+Pictures/Wallpapers/signal.png
+Pictures/Wallpapers/abyss.png
+Pictures/Wallpapers/sonar.png
+Pictures/Wallpapers/contours.py
+Pictures/Wallpapers/series.py
+.config/git/config

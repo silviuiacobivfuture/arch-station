@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+"""Region selector over a frozen screenshot. Used by screenshot-region.
+
+usage: screenshot-select <full-screen.png> <out.png>
+Exit 0 = cropped region written to <out.png>; exit 1 = cancelled.
+
+Two modes, switched by holding Ctrl:
+
+Mouse mode (Ctrl up):   drag to select, release to capture. Click (no drag) = window under
+                        cursor. Arrows move the crosshair. Right-click cancels.
+Keyboard mode (Ctrl held): pressing Ctrl anchors a corner at the crosshair, arrows stretch the
+                        selection, releasing Ctrl captures. The mouse is ignored meanwhile.
+Two arrows at once move diagonally. Shift + arrows = 1px fine-tune. Enter = capture selection / window under crosshair. Esc = cancel.
+An arrow press moves 80px; holding glides, speeding up from 2000 to 8000 px/s. The crosshair starts mid-screen if the mouse
+hasn't moved for 5s (see pointer-idle-watch), otherwise at the pointer.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+os.environ["GDK_SCALE"] = "1"  # 1 widget px == 1 screen px, so crop coords are exact
+os.environ.setdefault("GDK_DPI_SCALE", "1")
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
+
+import cairo  # noqa: E402
+
+ARROWS = {
+    Gdk.KEY_Left: (-1, 0),
+    Gdk.KEY_Right: (1, 0),
+    Gdk.KEY_Up: (0, -1),
+    Gdk.KEY_Down: (0, 1),
+    Gdk.KEY_KP_Left: (-1, 0),
+    Gdk.KEY_KP_Right: (1, 0),
+    Gdk.KEY_KP_Up: (0, -1),
+    Gdk.KEY_KP_Down: (0, 1),
+}
+CTRL_KEYS = (Gdk.KEY_Control_L, Gdk.KEY_Control_R)
+TAP_STEP = 80  # px per arrow press (Shift: 1px)
+HOLD_DELAY = 0.25  # s an arrow must be held before it starts gliding
+START_SPEED, MAX_SPEED, RAMP_TIME = 2000, 8000, 1.0  # px/s while held, reaching max after RAMP_TIME s
+FINE_SPEED = 40  # px/s while held with Shift
+TICK_MS = 16
+MIN_SIZE = 3  # smaller than this counts as a click, not a drag
+CENTER_AFTER_IDLE = 5.0  # seconds without mouse movement before the crosshair starts mid-screen
+POINTER_STAMP = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "pointer-last-moved")
+
+
+def mouse_idle():
+    """Seconds since the physical mouse last moved, per pointer-idle-watch. 0 if unknown."""
+    try:
+        return time.time() - os.stat(POINTER_STAMP).st_mtime
+    except OSError:
+        return 0.0
+
+
+def window_rect_at(x, y):
+    """Rect (x, y, w, h) of the i3 window under (x, y) on a visible workspace, or None."""
+    try:
+        tree = json.loads(subprocess.check_output(["i3-msg", "-t", "get_tree"], timeout=1))
+        visible = {
+            ws["name"]
+            for ws in json.loads(subprocess.check_output(["i3-msg", "-t", "get_workspaces"], timeout=1))
+            if ws.get("visible")
+        }
+    except Exception:
+        return None
+
+    hits = []  # (is_floating, rect); floating windows sit on top of tiled ones
+
+    def walk(node, floating, on_visible_ws):
+        if node.get("type") == "workspace":
+            on_visible_ws = node.get("name") in visible
+        if not on_visible_ws and node.get("type") == "workspace":
+            return
+        if node.get("window") and on_visible_ws:
+            r = node["rect"]
+            if r["x"] <= x < r["x"] + r["width"] and r["y"] <= y < r["y"] + r["height"]:
+                hits.append((floating, (r["x"], r["y"], r["width"], r["height"])))
+        for child in node.get("nodes", []):
+            walk(child, floating, on_visible_ws)
+        for child in node.get("floating_nodes", []):
+            walk(child, True, on_visible_ws)
+
+    walk(tree, False, False)
+    if not hits:
+        return None
+    hits.sort(key=lambda h: h[0])  # tiled first, floating last → last wins
+    return hits[-1][1]
+
+
+class Selector(Gtk.Window):
+    def __init__(self, src, out):
+        super().__init__(type=Gtk.WindowType.POPUP)  # override-redirect: i3 leaves it alone, spans all outputs
+        self.out = out
+        self.pixbuf = GdkPixbuf.Pixbuf.new_from_file(src)
+        self.w, self.h = self.pixbuf.get_width(), self.pixbuf.get_height()
+
+        self.bright = cairo.ImageSurface(cairo.FORMAT_RGB24, self.w, self.h)
+        cr = cairo.Context(self.bright)
+        Gdk.cairo_set_source_pixbuf(cr, self.pixbuf, 0, 0)
+        cr.paint()
+        self.dim = cairo.ImageSurface(cairo.FORMAT_RGB24, self.w, self.h)
+        cr = cairo.Context(self.dim)
+        cr.set_source_surface(self.bright, 0, 0)
+        cr.paint()
+        cr.set_source_rgba(0, 0, 0, 0.45)
+        cr.paint()
+
+        self.px = self.py = 0  # crosshair
+        self.anchor = None  # drag start corner
+        self.drag_src = None  # "mouse" | "keys"
+        self.result = 1
+        self.held = {}  # hardware keycode -> (dx, dy) for arrows currently down
+        self.release_pending = {}
+        self.hold_start = 0.0
+        self.carry = [0.0, 0.0]  # sub-pixel movement not yet applied
+
+        self.move(0, 0)
+        self.set_default_size(self.w, self.h)
+        self.set_app_paintable(True)
+        self.add_events(
+            Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.BUTTON_RELEASE_MASK
+            | Gdk.EventMask.KEY_PRESS_MASK
+            | Gdk.EventMask.KEY_RELEASE_MASK
+        )
+        self.connect("draw", self.on_draw)
+        self.connect("motion-notify-event", self.on_motion)
+        self.connect("button-press-event", self.on_press)
+        self.connect("button-release-event", self.on_release)
+        self.connect("key-press-event", self.on_key)
+        self.connect("key-release-event", self.on_key_release)
+        self.connect("map-event", self.on_map)
+
+    # ---- grab / pointer ---------------------------------------------------
+
+    def on_map(self, *_):
+        gdkwin = self.get_window()
+        gdkwin.set_cursor(Gdk.Cursor.new_for_display(gdkwin.get_display(), Gdk.CursorType.CROSSHAIR))
+        seat = gdkwin.get_display().get_default_seat()
+        # i3 may still hold the keyboard for a moment after the Mod+Shift+S binding fires; retry.
+        def try_grab(attempt=[0]):
+            status = seat.grab(gdkwin, Gdk.SeatCapabilities.ALL, True, None, None, None, None)
+            if status == Gdk.GrabStatus.SUCCESS:
+                return False
+            attempt[0] += 1
+            if attempt[0] > 50:
+                self.finish(1)
+                return False
+            return True
+        if try_grab():
+            GLib.timeout_add(20, try_grab)
+        _, x, y, _ = gdkwin.get_device_position(seat.get_pointer())
+        if mouse_idle() >= CENTER_AFTER_IDLE:
+            # Mouse untouched for a while: start mid-screen (on the monitor the pointer is on).
+            geo = gdkwin.get_display().get_monitor_at_point(x, y).get_geometry()
+            self.warp(geo.x + geo.width // 2, geo.y + geo.height // 2)
+        else:
+            self.px, self.py = x, y
+            self.queue_draw()
+
+    def warp(self, x, y):
+        self.px = max(0, min(self.w - 1, x))
+        self.py = max(0, min(self.h - 1, y))
+        pointer = self.get_display().get_default_seat().get_pointer()
+        pointer.warp(self.get_screen(), self.px, self.py)
+        self.queue_draw()
+
+    # ---- selection --------------------------------------------------------
+
+    def rect(self):
+        if self.anchor is None:
+            return None
+        ax, ay = self.anchor
+        x0, y0 = min(ax, self.px), min(ay, self.py)
+        # inclusive of both corner pixels, so a keyboard-placed edge lands exactly where the crosshair is
+        return x0, y0, abs(self.px - ax) + 1, abs(self.py - ay) + 1
+
+    def commit(self):
+        r = self.rect()
+        if r is None or r[2] < MIN_SIZE or r[3] < MIN_SIZE:
+            r = window_rect_at(self.px, self.py)
+            if r is None:
+                self.anchor = self.drag_src = None
+                self.queue_draw()
+                return
+        x, y, w, h = r
+        x, y = max(0, x), max(0, y)
+        w, h = min(w, self.w - x), min(h, self.h - y)
+        if w <= 0 or h <= 0:
+            return
+        self.pixbuf.new_subpixbuf(x, y, w, h).savev(self.out, "png", [], [])
+        self.finish(0)
+
+    def finish(self, code):
+        self.result = code
+        self.get_display().get_default_seat().ungrab()
+        Gtk.main_quit()
+
+    # ---- events -----------------------------------------------------------
+
+    def on_motion(self, _w, ev):
+        if self.drag_src == "keys":
+            return  # keyboard mode: ignore the mouse (also drops stale motion events from our own warps)
+        self.px, self.py = int(ev.x), int(ev.y)
+        self.queue_draw()
+
+    def on_press(self, _w, ev):
+        if self.drag_src == "keys":
+            return
+        if ev.button == 3:
+            self.finish(1)
+        elif ev.button == 1:
+            self.px, self.py = int(ev.x), int(ev.y)
+            self.anchor = (self.px, self.py)
+            self.drag_src = "mouse"
+            self.queue_draw()
+
+    def on_release(self, _w, ev):
+        if ev.button == 1 and self.drag_src == "mouse":
+            self.px, self.py = int(ev.x), int(ev.y)
+            self.commit()
+
+    # ---- arrow movement -----------------------------------------------------
+    # X only auto-repeats the most recently pressed key, so holding two arrows can't give a
+    # diagonal via key repeat. Instead track which arrows are held and move by their combined
+    # direction on a timer: a press moves one step at once, holding keeps gliding and speeds up.
+
+    def arrow_down(self, code, keyval):
+        if code in self.release_pending:  # fake release/press pair from X auto-repeat
+            GLib.source_remove(self.release_pending.pop(code))
+        if code in self.held:
+            return
+        if not self.held:
+            self.hold_start = time.monotonic()
+            self.carry = [0.0, 0.0]
+            GLib.timeout_add(TICK_MS, self.tick)
+        self.held[code] = ARROWS[keyval]
+        dx, dy = ARROWS[keyval]
+        n = 1 if self.shift_held() else TAP_STEP
+        self.warp(self.px + dx * n, self.py + dy * n)
+
+    def arrow_up(self, code):
+        if code in self.held and code not in self.release_pending:
+            self.release_pending[code] = GLib.timeout_add(20, self.arrow_released, code)
+
+    def arrow_released(self, code):
+        self.release_pending.pop(code, None)
+        self.held.pop(code, None)
+        return False
+
+    def shift_held(self):
+        return bool(Gdk.Keymap.get_for_display(self.get_display()).get_modifier_state() & Gdk.ModifierType.SHIFT_MASK)
+
+    def tick(self):
+        if not self.held:
+            return False
+        held_for = time.monotonic() - self.hold_start
+        if held_for < HOLD_DELAY:
+            return True
+        if self.shift_held():
+            speed = FINE_SPEED
+        else:
+            speed = min(MAX_SPEED, START_SPEED + (MAX_SPEED - START_SPEED) * (held_for - HOLD_DELAY) / RAMP_TIME)
+        dx = sum(d[0] for d in self.held.values())
+        dy = sum(d[1] for d in self.held.values())
+        if dx == 0 and dy == 0:
+            return True
+        self.carry[0] += dx * speed * TICK_MS / 1000
+        self.carry[1] += dy * speed * TICK_MS / 1000
+        mx, my = int(self.carry[0]), int(self.carry[1])
+        if mx or my:
+            self.carry[0] -= mx
+            self.carry[1] -= my
+            self.warp(self.px + mx, self.py + my)
+        return True
+
+    def on_key(self, _w, ev):
+        k = ev.keyval
+        if k == Gdk.KEY_Escape:
+            self.finish(1)
+        elif k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self.commit()
+        elif k in CTRL_KEYS:
+            # Enter keyboard mode: Ctrl acts as the mouse button, pressed at the crosshair.
+            if self.drag_src is None:
+                self.anchor = (self.px, self.py)
+                self.drag_src = "keys"
+                self.queue_draw()
+        elif k in ARROWS:
+            self.arrow_down(ev.hardware_keycode, k)
+        return True
+
+    def on_key_release(self, _w, ev):
+        if ev.keyval in ARROWS:
+            self.arrow_up(ev.hardware_keycode)
+        # Ctrl is the keyboard's "mouse button": letting go ends the drag and captures.
+        if ev.keyval in CTRL_KEYS and self.drag_src == "keys":
+            r = self.rect()
+            if r[2] >= MIN_SIZE and r[3] >= MIN_SIZE:
+                self.commit()
+            else:
+                # Ctrl tapped or only stretched along one axis: back to mouse mode, nothing captured.
+                self.anchor = self.drag_src = None
+                self.queue_draw()
+        return True
+
+    # ---- drawing ----------------------------------------------------------
+
+    def on_draw(self, _w, cr):
+        cr.set_source_surface(self.dim, 0, 0)
+        cr.paint()
+
+        r = self.rect()
+        if r:
+            x, y, w, h = r
+            cr.save()
+            cr.rectangle(x, y, w, h)
+            cr.clip()
+            cr.set_source_surface(self.bright, 0, 0)
+            cr.paint()
+            cr.restore()
+            cr.set_source_rgb(0.30, 0.65, 1.0)
+            cr.set_line_width(1)
+            cr.rectangle(x + 0.5, y + 0.5, w - 1, h - 1)
+            cr.stroke()
+            self.label(cr, f"{w} × {h}", x, y + h + 6)
+        else:
+            self.label(cr, f"{self.px}, {self.py}", self.px + 12, self.py + 12)
+        return True
+
+    def label(self, cr, text, x, y):
+        cr.select_font_face("monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(13)
+        ext = cr.text_extents(text)
+        bw, bh = ext.width + 12, ext.height + 10
+        x = min(max(0, x), self.w - bw)
+        y = min(max(0, y), self.h - bh)
+        cr.set_source_rgba(0, 0, 0, 0.75)
+        cr.rectangle(x, y, bw, bh)
+        cr.fill()
+        cr.set_source_rgb(1, 1, 1)
+        cr.move_to(x + 6 - ext.x_bearing, y + 5 - ext.y_bearing)
+        cr.show_text(text)
+
+
+def main():
+    if len(sys.argv) != 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    sel = Selector(sys.argv[1], sys.argv[2])
+    timeout = os.environ.get("SCREENSHOT_SELECT_TIMEOUT")  # testing aid: auto-cancel after N ms
+    if timeout:
+        GLib.timeout_add(int(timeout), lambda: sel.finish(1))
+    sel.show_all()
+    Gtk.main()
+    return sel.result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

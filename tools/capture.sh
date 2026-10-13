@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# capture.sh: copy this machine's current config into the repo.
+#   tools/capture.sh        # generic files (home.list, system.list) + personal overlay if present
+# Then review with `git diff`, and commit. The pre-commit hook (tools/check-clean.sh)
+# refuses commits that contain secrets or personal markers.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+list() { grep -vE '^\s*(#|$)' "$1" | awk '{print $1}'; }
+
+copy_set() {  # <list> <src-root> <dst-dir>
+  local f n=0
+  while IFS= read -r f; do
+    if [ ! -e "$2/$f" ] && ! { [ -z "$2" ] && sudo test -e "/$f"; }; then echo "  missing: $2/$f"; continue; fi
+    mkdir -p "$3/$(dirname "$f")"
+    if [ -r "$2/$f" ]; then cp -p "$2/$f" "$3/$f"; else sudo cat "$2/$f" > "$3/$f"; fi
+    n=$((n+1))
+  done < <(list "$1")
+  echo "  $n files -> ${3#$ROOT/}/"
+}
+
+echo "generic:"
+copy_set "$ROOT/home.list" "$HOME" "$ROOT/home"
+copy_set "$ROOT/system.list" "" "$ROOT/system"
+if [ -d "$ROOT/personal" ]; then
+  echo "personal overlay (not committed):"
+  [ -f "$ROOT/personal/home.list" ] && copy_set "$ROOT/personal/home.list" "$HOME" "$ROOT/personal/home"
+  [ -f "$ROOT/personal/system.list" ] && copy_set "$ROOT/personal/system.list" "" "$ROOT/personal/system"
+fi
+pacman -Qqem > "$ROOT/packages/.installed-aur.txt" 2>/dev/null || true
+"$ROOT/tools/check-clean.sh"

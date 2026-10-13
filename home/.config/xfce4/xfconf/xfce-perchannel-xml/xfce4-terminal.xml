@@ -1,0 +1,22 @@
+<?xml version="1.1" encoding="UTF-8"?>
+
+<channel name="xfce4-terminal" version="1.0">
+  <property name="font-use-system" type="bool" value="false"/>
+  <property name="font-name" type="string" value="SpaceMono Nerd Font Mono 12"/>
+  <property name="color-use-theme" type="bool" value="false"/>
+  <property name="color-foreground" type="string" value="#c8cce0"/>
+  <property name="color-background" type="string" value="#0b0a16"/>
+  <property name="color-cursor" type="string" value="#a9adc4"/>
+  <property name="color-cursor-use-default" type="bool" value="false"/>
+  <property name="color-cursor-foreground" type="string" value="#0b0a16"/>
+  <property name="color-selection" type="string" value="#e2e6f0"/>
+  <property name="color-selection-use-default" type="bool" value="false"/>
+  <property name="color-bold-use-default" type="bool" value="true"/>
+  <property name="color-bold" type="string" value="#28dcc8"/>
+  <property name="color-palette" type="string" value="#1b1930;#c2577a;#7fb39a;#c9a25e;#7088c8;#a678b8;#6fb3ac;#b8c0d4;#3a3658;#d77a98;#9ccbb4;#dcb978;#8fa3d8;#bf96cc;#8fcbc4;#e2e6f0"/>
+  <property name="background-mode" type="string" value="TERMINAL_BACKGROUND_SOLID"/>
+  <property name="background-darkness" type="double" value="0.92000000000000004"/>
+  <property name="misc-cursor-shape" type="string" value="TERMINAL_CURSOR_SHAPE_IBEAM"/>
+  <property name="misc-menubar-default" type="bool" value="false"/>
+  <property name="color-selection-background" type="string" value="#3d5470"/>
+</channel>

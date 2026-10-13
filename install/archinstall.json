@@ -1,0 +1,63 @@
+{
+  "archinstall-language": "English",
+  "script": "guided",
+  "hostname": "arch-station",
+  "kernels": [
+    "linux",
+    "linux-lts"
+  ],
+  "locale_config": {
+    "kb_layout": "us",
+    "sys_enc": "UTF-8",
+    "sys_lang": "en_US"
+  },
+  "timezone": "Europe/Bucharest",
+  "ntp": true,
+  "bootloader_config": {
+    "bootloader": "Systemd-boot",
+    "uki": false,
+    "removable": false
+  },
+  "network_config": {
+    "type": "nm"
+  },
+  "profile_config": {
+    "profile": {
+      "main": "Desktop",
+      "details": [
+        "i3-wm"
+      ]
+    },
+    "greeter": "lightdm-gtk-greeter",
+    "gfx_driver": "All open-source"
+  },
+  "app_config": {
+    "audio_config": {
+      "audio": "pipewire"
+    },
+    "bluetooth_config": {
+      "enabled": true
+    },
+    "power_management_config": {
+      "power_management": "power-profiles-daemon"
+    }
+  },
+  "swap": {
+    "enabled": true,
+    "algorithm": "zstd"
+  },
+  "pacman_config": {
+    "color": true,
+    "parallel_downloads": 8
+  },
+  "packages": [
+    "git",
+    "openssh",
+    "gnupg",
+    "exfatprogs",
+    "neovim",
+    "python"
+  ],
+  "services": [],
+  "custom_commands": []
+}

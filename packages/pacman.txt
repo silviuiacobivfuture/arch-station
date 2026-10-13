@@ -1,0 +1,113 @@
+# Official-repo packages installed by bootstrap.sh. One per line, # for comments.
+# Verified against core/extra package DBs on 2026-10-13.
+
+# --- base tooling
+base-devel
+git
+openssh
+gnupg
+curl
+wget
+unzip
+man-db
+bash-completion
+exfatprogs
+ntfs-3g
+jq
+fzf
+ripgrep
+fd
+bat
+htop
+neovim
+
+# --- X / i3 desktop (what ~/.config/i3/config actually execs)
+i3-wm
+i3lock
+i3status
+py3status
+xss-lock
+dmenu
+rofi
+picom
+feh
+dex
+xorg-xset
+xorg-xrandr
+arandr
+autorandr
+dunst
+libnotify
+copyq
+xclip
+flameshot
+polkit-gnome
+gnome-keyring
+xdg-user-dirs
+xdg-utils
+papirus-icon-theme
+lxappearance
+
+# --- apps
+xfce4-terminal
+thunar
+thunar-archive-plugin
+gvfs
+xarchiver
+ristretto
+ranger
+firefox
+vlc
+
+# --- fonts
+ttf-jetbrains-mono-nerd
+noto-fonts-emoji
+
+# --- network / VPN / tailnet
+networkmanager-openvpn
+network-manager-applet
+openvpn
+tailscale
+
+# --- audio / bluetooth
+pipewire-pulse
+pavucontrol
+blueman
+bluez-utils
+
+# --- laptop
+brightnessctl
+sof-firmware
+
+# --- dev
+docker
+docker-compose
+docker-buildx
+nodejs
+npm
+python-pipx
+uv
+github-cli
+kubectl
+helm
+starship
+flatpak
+
+# --- added 2026-10-14: maintenance, desktop helpers, CLI upgrades, backups
+pacman-contrib       # paccache (cache cleanup timer), checkupdates, pacdiff
+arch-audit           # list installed packages with known CVEs
+plocate              # fast `locate`, daily index timer
+gammastep            # night light (Super+n toggles)
+udiskie              # auto-mount USB drives
+autotiling           # alternate split direction in i3
+zoxide               # `z <dir>` jumps
+eza                  # ls with git/icons
+tmux
+git-delta            # readable git diffs
+btop
+tldr
+restic               # backups
+rsync
+maim                 # region screenshot (screenshot-region)
+python-gobject       # GTK region selector (screenshot-select)
+ttf-space-mono-nerd  # UI / terminal font

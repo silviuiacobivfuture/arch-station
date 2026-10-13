@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Alt-tab style window switcher backed by rofi. Bound in ~/.config/i3/config.
+#
+# Semantics: hold the modifier, tap Tab to walk down the list, Shift+Tab to walk
+# back, release the modifier to switch to the highlighted window. Escape cancels.
+# -selected-row 1 preselects the PREVIOUS window, so hold-Tab-release is a
+# straight toggle between the last two windows.
+#
+# Two things that are not guessable:
+#   * The modifier is an ARGUMENT because the release binding must name the key
+#     combo rofi itself saw pressed; rofi cannot infer it from the i3 binding.
+#   * rofi never sees the LAUNCHING press — i3 consumed it — so it only closes on
+#     release once at least one Tab has been tapped inside rofi. Releasing the
+#     modifier without that leaves the list up; Enter or Escape dismisses it.
+#     That is how this recipe behaves everywhere, not a local defect.
+#   * Shift+Tab may appear in kb-row-up but NOT in kb-accept-entry: adding
+#     "!${MOD}+Shift+ISO_Left_Tab" there makes rofi exit instantly, silently,
+#     with no stderr. Measured 2026-08-31.
+#
+# The default lists (Down,Control+n / Up,Control+p / Return,Control+j,... ) are
+# rofi's own, repeated here because naming a binding REPLACES its default set.
+set -euo pipefail
+
+MOD="${1:-Super}"
+
+exec rofi -show window -modi window \
+  -selected-row 1 \
+  -kb-row-down "Down,Control+n,${MOD}+Tab" \
+  -kb-row-up "Up,Control+p,${MOD}+ISO_Left_Tab,${MOD}+Shift+ISO_Left_Tab" \
+  -kb-accept-entry "!${MOD}+Tab,Return,Control+j,Control+m,KP_Enter" \
+  -kb-cancel "Escape,Control+g,Control+bracketleft"

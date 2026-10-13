@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# bootstrap.sh: turn a fresh archinstall i3 system into a copy of the station.
+# Run as the normal user, with internet, from a terminal inside i3:
+#
+#   ~/arch-station/bootstrap.sh            # everything, in order
+#   ~/arch-station/bootstrap.sh dotfiles   # just one step (see STEPS below)
+#
+# Safe to re-run: packages use --needed, files that would be overwritten and differ are
+# saved under ~/.local/state/arch-station/backup-<time>/, services are enable --now.
+#
+# Generic layer: packages/, home/ (home.list), system/ (system.list), services.txt.
+# Personal layer (optional, never committed): personal/, see personal.example/README.md.
+#
+# Env knobs:
+#   TS_AUTHKEY=...   tailnet pre-auth key -> joins without the browser step
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PERSONAL="$HERE/personal"
+STEPS=(packages aur flatpak dotfiles system services desktop personal secrets tailnet finish)
+BACKUP="$HOME/.local/state/arch-station/backup-$(date +%Y%m%d-%H%M%S)"
+
+log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
+list() { grep -vE '^\s*(#|$)' "$1" | awk '{print $1}'; }
+SECRETS_STAGE=""
+trap 'if [ -n "$SECRETS_STAGE" ]; then rm -rf "$SECRETS_STAGE"; fi' EXIT
+
+[ "$(id -u)" -ne 0 ] || { echo "run as your user, not root (sudo is used where needed)"; exit 1; }
+[ -f /etc/arch-release ] || { echo "this is meant for Arch Linux"; exit 1; }
+# shellcheck disable=SC1091
+[ -f "$PERSONAL/config.env" ] && . "$PERSONAL/config.env"
+
+# install_tree <src-dir> <list> <dst-root> [sudo]: copy listed files, backing up differing targets
+install_tree() {
+  local src="$1" lst="$2" dst="$3" su="${4:-}" f mode
+  while IFS= read -r f; do
+    [ -f "$src/$f" ] || { warn "not in repo: $src/$f"; continue; }
+    if [ -e "$dst/$f" ] && ! $su cmp -s "$src/$f" "$dst/$f"; then
+      $su install -D -m 600 "$dst/$f" "$BACKUP${dst%/}/$f"
+      [ -n "$su" ] && sudo chown "$USER:" "$BACKUP${dst%/}/$f"
+    fi
+    mode=644; [ -x "$src/$f" ] && mode=755
+    $su install -D -m "$mode" "$src/$f" "$dst/$f"
+  done < <(list "$lst")
+}
+
+step_packages() {
+  log "pacman: full upgrade + packages/pacman.txt"
+  local pkgs; mapfile -t pkgs < <(list "$HERE/packages/pacman.txt")
+  sudo pacman -Syu --needed --noconfirm "${pkgs[@]}"
+}
+
+step_aur() {
+  # Plain makepkg, no prebuilt helper: paru-bin ships a binary linked against an older
+  # libalpm and breaks whenever pacman bumps it (seen 2026-10 with libalpm.so.15).
+  # `paru` is in aur.txt itself, so it gets compiled against the current pacman.
+  log "AUR: packages/aur.txt (built with makepkg)"
+  local pkgs p tmp; mapfile -t pkgs < <(list "$HERE/packages/aur.txt")
+  tmp="$(mktemp -d)"
+  for p in "${pkgs[@]}"; do
+    if pacman -Qq "$p" >/dev/null 2>&1; then echo "  $p already installed"; continue; fi
+    git clone --depth 1 "https://aur.archlinux.org/$p.git" "$tmp/$p"
+    (cd "$tmp/$p" && makepkg -si --noconfirm --needed -r)
+  done
+  rm -rf "$tmp"
+}
+
+step_flatpak() {
+  log "flatpak: packages/flatpak.txt"
+  sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  local apps; mapfile -t apps < <(list "$HERE/packages/flatpak.txt")
+  [ ${#apps[@]} -eq 0 ] || sudo flatpak install -y --noninteractive flathub "${apps[@]}"
+  # Moonlight decodes with VAAPI only if the flatpak runtime has the Intel driver
+  grep -q '^GenuineIntel' <(lscpu | awk '/Vendor ID/{print $3}') && \
+    sudo flatpak install -y --noninteractive flathub org.freedesktop.Platform.VAAPI.Intel || true
+}
+
+step_dotfiles() {
+  log "dotfiles: home/ -> ~ (changed files backed up to ${BACKUP/#$HOME/\~})"
+  install_tree "$HERE/home" "$HERE/home.list" "$HOME"
+  mkdir -p "$HOME/Pictures/Screenshots" "$HOME/.config/i3/config.d"
+  xdg-user-dirs-update || true
+}
+
+step_system() {
+  log "system files: system/ -> / (power, firewall, Wi-Fi)"
+  install_tree "$HERE/system" "$HERE/system.list" "" sudo
+  sudo udevadm control --reload-rules
+  sudo systemd-tmpfiles --create /etc/tmpfiles.d/pcie-aspm.conf || true
+  sudo nmcli general reload conf 2>/dev/null || true
+  sudo nft -c -f /etc/nftables.conf
+}
+
+step_services() {
+  log "services: services.txt"
+  local u
+  while IFS= read -r u; do
+    case "$u" in
+      user:*) systemctl --user enable --now "${u#user:}" ;;
+      *)      sudo systemctl enable --now "$u" ;;
+    esac
+  done < <(list "$HERE/services.txt")
+  sudo systemctl restart nftables.service
+  getent group docker >/dev/null && sudo usermod -aG docker "$USER"
+}
+
+step_desktop() {
+  log "desktop: dark mode, fonts, terminal settings, SSH agent"
+  gsettings set org.gnome.desktop.interface color-scheme prefer-dark || true
+  gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark || true
+  gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark || true
+  fc-cache -f >/dev/null
+  # xfconfd caches settings; restart it so the terminal picks up the copied xfce4-terminal.xml
+  pkill -x xfconfd 2>/dev/null || true
+  mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+  if ! grep -qs AddKeysToAgent "$HOME/.ssh/config"; then
+    { printf 'Host *\n    AddKeysToAgent yes\n\n'; cat "$HOME/.ssh/config" 2>/dev/null || true; } > "$HOME/.ssh/config.new"
+    mv "$HOME/.ssh/config.new" "$HOME/.ssh/config"; chmod 600 "$HOME/.ssh/config"
+  fi
+  git -C "$HERE" config core.hooksPath tools/hooks 2>/dev/null || true
+}
+
+step_personal() {
+  if [ ! -d "$PERSONAL" ]; then
+    warn "no personal/ overlay: skipping (see personal.example/README.md)"; return 0
+  fi
+  log "personal overlay: personal/home -> ~, personal/system -> /"
+  [ -f "$PERSONAL/home.list" ] && install_tree "$PERSONAL/home" "$PERSONAL/home.list" "$HOME"
+  [ -d "$HOME/.ssh" ] && chmod 700 "$HOME/.ssh" && chmod 600 "$HOME/.ssh/config" 2>/dev/null || true
+  if [ -f "$PERSONAL/system.list" ]; then
+    local f tmp
+    while IFS= read -r f; do
+      [ -f "$PERSONAL/system/$f" ] || { warn "not in overlay: $f"; continue; }
+      case "$f" in
+        etc/sudoers.d/*)
+          tmp="$(mktemp)"; sed "s/^dev /$USER /" "$PERSONAL/system/$f" > "$tmp"
+          if sudo visudo -cf "$tmp" >/dev/null; then sudo install -Dm440 "$tmp" "/$f"; else warn "sudoers rule $f failed validation, skipped"; fi
+          rm -f "$tmp" ;;
+        *) local mode=644; [ -x "$PERSONAL/system/$f" ] && mode=755
+           sudo install -Dm"$mode" "$PERSONAL/system/$f" "/$f" ;;
+      esac
+    done < <(list "$PERSONAL/system.list")
+  fi
+}
+
+step_secrets() {
+  local enc="$PERSONAL/secrets.tar.gpg"
+  if [ ! -f "$enc" ]; then
+    warn "no personal/secrets.tar.gpg: skipping (SSH keys / VPN configs not restored)"; return 0
+  fi
+  log "secrets: decrypting personal/secrets.tar.gpg (asks for its passphrase)"
+  SECRETS_STAGE="$(mktemp -d /dev/shm/secrets.XXXXXX)"
+  local stage="$SECRETS_STAGE" h
+  gpg --quiet --decrypt "$enc" | tar -xpf - -C "$stage"
+
+  # ~/.ssh, ~/.config/ssh-tunnels: archive stores them under home/<user>/ of the source machine
+  for h in "$stage"/home/*; do
+    [ -d "$h" ] || continue
+    if [ -d "$h/.ssh" ]; then
+      mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+      cp -a "$h/.ssh/." "$HOME/.ssh/"
+      find "$HOME/.ssh" -type f -exec chmod 600 {} +
+      find "$HOME/.ssh" -type f \( -name '*.pub' -o -name 'known_hosts*' \) -exec chmod 644 {} +
+    fi
+    if [ -d "$h/.config/ssh-tunnels" ]; then
+      mkdir -p "$HOME/.config/ssh-tunnels"
+      cp -a "$h/.config/ssh-tunnels/." "$HOME/.config/ssh-tunnels/"
+      chmod -R go-rwx "$HOME/.config/ssh-tunnels"
+    fi
+  done
+  # /etc/openvpn/client/*  (openvpn-client@<name>.service reads <name>.conf here)
+  if [ -d "$stage/etc/openvpn/client" ]; then
+    sudo mkdir -p /etc/openvpn/client
+    sudo cp -a "$stage/etc/openvpn/client/." /etc/openvpn/client/
+    sudo chown -R root:openvpn /etc/openvpn/client 2>/dev/null || sudo chown -R root:root /etc/openvpn/client
+    sudo chmod 750 /etc/openvpn/client
+    sudo find /etc/openvpn/client -type f -exec chmod 640 {} +
+    # Ubuntu's update-resolv-conf hook doesn't exist on Arch; comment it out if referenced.
+    sudo find /etc/openvpn/client -maxdepth 1 -name '*.conf' -exec \
+      sed -i -E 's@^(\s*(up|down)\s+/etc/openvpn/update-resolv-conf)@# \1  # (disabled: Ubuntu-only)@' {} +
+  fi
+  rm -rf "$stage"; SECRETS_STAGE=""
+}
+
+step_tailnet() {
+  if tailscale status >/dev/null 2>&1; then
+    log "tailnet: already connected"; tailscale status | head -5; return 0
+  fi
+  if [ -z "${TAILNET_LOGIN_SERVER:-}" ]; then
+    warn "TAILNET_LOGIN_SERVER not set (personal/config.env): skipping. Plain Tailscale: sudo tailscale up"
+    return 0
+  fi
+  log "tailnet: joining $TAILNET_LOGIN_SERVER"
+  local args=(--login-server "$TAILNET_LOGIN_SERVER" --accept-routes --hostname "$(hostnamectl hostname)" --operator "$USER")
+  if [ -n "${TS_AUTHKEY:-}" ]; then
+    sudo tailscale up "${args[@]}" --authkey "$TS_AUTHKEY"
+  else
+    echo "No TS_AUTHKEY set: tailscale prints a URL. Approve it on the headscale server with"
+    echo "  headscale nodes register --user <your-user> --key <key-from-url>"
+    sudo tailscale up "${args[@]}"
+  fi
+  tailscale status | head -5
+}
+
+step_finish() {
+  log "done"
+  [ -d "$BACKUP" ] && echo "  Replaced files were backed up to $BACKUP"
+  cat <<MSG
+  - Log out and back in (Super+Shift+e) so i3, the bar, fonts and the docker group apply.
+  - Night light: Super+n   Drop-down terminal: Super+\`   Lock: Super+Escape
+  - Updates: \`update\` (shows Arch news first), \`cves\` for packages with known CVEs.
+  - Optional: Claude Code ->  curl -fsSL https://claude.ai/install.sh | bash
+  - Monitor layout: arandr, then save; autorandr --save docked / mobile
+MSG
+}
+
+if [ $# -gt 0 ]; then
+  for s in "$@"; do
+    declare -F "step_$s" >/dev/null || { echo "unknown step '$s'. steps: ${STEPS[*]}"; exit 1; }
+    "step_$s"
+  done
+else
+  for s in "${STEPS[@]}"; do "step_$s"; done
+fi

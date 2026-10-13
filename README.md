@@ -1,0 +1,112 @@
+# arch-station
+
+Arch Linux + i3 workstation, as code. One repo rebuilds the whole station (packages,
+dotfiles, system tuning, services) on a fresh machine, from a bootable USB stick.
+
+The repo is **generic**: it holds no names, hosts, IPs, keys or VPN configs. Those live in a
+gitignored `personal/` overlay that travels on the USB stick next to the repo. See
+[personal.example/README.md](personal.example/README.md).
+
+## What you get
+
+- **i3** with a quiet night theme (Space Mono Nerd Font, muted greys + one teal accent),
+  py3status bar, picom, rofi launcher, dunst notifications, aurora contour wallpaper.
+- **Laptop power tuning**: power-saver profile on battery / balanced on AC (udev),
+  PCIe ASPM `powersupersave`, screen blank after 5 min / off after 10, brightness gauge.
+- **Security & maintenance**: nftables firewall (inbound closed except replies, tailnet,
+  mDNS, DHCP), `linux-lts` fallback kernel, weekly pacman cache cleanup, `arch-audit`.
+- **Tools**: paru, fzf (Ctrl+R / Ctrl+T), zoxide (`z`), eza, bat, ripgrep, fd, git-delta,
+  tmux, btop, tldr, plocate, restic, starship prompt, ssh-agent (keys added on first use).
+- **Desktop helpers**: gammastep night light, udiskie USB auto-mount, autotiling,
+  drop-down terminal, CopyQ clipboard history, flameshot + region screenshot to clipboard.
+- **Streaming client**: Moonlight (Flatpak) with Intel VAAPI hardware decoding, Wi-Fi
+  power-save off to avoid stutter.
+
+| Key | Action |
+|---|---|
+| `Super+Enter` / `Super+d` | terminal / app launcher |
+| `` Super+` `` | drop-down terminal |
+| `Super+n` | night light on/off |
+| `Super+Escape` | lock screen |
+| `Super+Tab` | window switcher |
+| `Super+Shift+s` / `Print` | region screenshot to clipboard / flameshot |
+| `Ctrl+Shift+x` | pass all keys through to a Moonlight stream |
+| brightness keys | brightness with on-screen gauge (never below 5%) |
+
+## Layout
+
+```
+bootstrap.sh          # fresh archinstall i3 system -> the station (steps, re-runnable)
+packages/             # pacman.txt, aur.txt, flatpak.txt
+home.list  home/      # dotfiles under ~ (list + contents)
+system.list  system/  # files under / (power, firewall, Wi-Fi)
+services.txt          # systemd units to enable ("user:" = --user)
+install/              # USB stick: archinstall.json, live-install.sh, prepare-stick.sh, test-stick-in-vm.sh
+tools/                # capture.sh, check-clean.sh, make-secrets.sh, hooks/pre-commit
+personal.example/     # template for the gitignored personal/ overlay
+```
+
+## Build a new machine from USB
+
+On any Linux machine with this repo (and your `personal/` overlay, if you have one):
+
+```bash
+tools/make-secrets.sh                     # optional: SSH keys + VPN configs -> personal/secrets.tar.gpg
+sudo install/prepare-stick.sh /dev/sdX    # Ventoy + verified Arch ISO + this repo; WIPES the stick
+sudo install/test-stick-in-vm.sh /dev/sdX # optional: boot the stick in a VM first
+```
+
+On the target machine (Secure Boot off, boot the stick in UEFI mode, pick the Arch ISO):
+
+```bash
+iwctl                                     # Wi-Fi: station wlan0 connect <SSID>
+mkdir -p /root/usb && mount -o ro /dev/disk/by-label/ARCHSTATION /root/usb
+bash /root/usb/arch-station/install/live-install.sh
+```
+
+It asks for a hostname and password, then opens archinstall pre-filled. Pick the disk
+(best-effort layout, ext4) and Install. Reboot into i3, then:
+
+```bash
+nmtui                          # Wi-Fi
+~/arch-station/bootstrap.sh    # ~10-20 min; asks for the secrets passphrase if present
+```
+
+Log out and back in once. Single steps can be re-run:
+`./bootstrap.sh dotfiles`, `./bootstrap.sh services`, ... Steps:
+`packages aur flatpak dotfiles system services desktop personal secrets tailnet finish`.
+
+## On an existing Arch install
+
+```bash
+gh repo clone ivfuture/arch-station ~/arch-station
+~/arch-station/bootstrap.sh
+```
+
+Files that would be overwritten and differ are saved to
+`~/.local/state/arch-station/backup-<time>/` first.
+
+## Keeping the repo in sync with the machine
+
+```bash
+tools/capture.sh        # copy current config (home.list, system.list, personal lists) into the repo
+git diff                # review
+git commit -am "..."    # pre-commit hook runs tools/check-clean.sh
+```
+
+New config file? Add its path to `home.list` / `system.list` (or `personal/home.list` if it
+is about you), then capture.
+
+`tools/check-clean.sh` blocks commits containing private keys, tokens, password
+assignments, IP addresses, email addresses, or any word in `personal/denylist.txt`.
+Enable the hook once per clone: `git config core.hooksPath tools/hooks` (bootstrap does it).
+
+## Notes
+
+- Tuned on a Dell Latitude 5421 (i5-11500H, Intel graphics). The power rules are generic;
+  `pcie_aspm powersupersave` is safe on most laptops but is the first thing to revert if a
+  device misbehaves (`system/etc/tmpfiles.d/pcie-aspm.conf`).
+- Docker is installed but not enabled: `sudo systemctl start docker` when needed.
+- The firewall uses its own `inet filter` table and never flushes the whole ruleset, so
+  Tailscale's rules are left alone. To accept SSH, uncomment the line in `system/etc/nftables.conf`.
+- Suspend is s2idle on this hardware (no S3): expect a few % battery per hour with the lid closed.

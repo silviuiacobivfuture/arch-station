@@ -1,0 +1,8 @@
+#!/bin/sh
+# Change screen brightness and show a dunst progress-bar gauge. Usage: brightness-osd up|down
+case "$1" in
+    up)   brightnessctl -q set +10% ;;
+    down) brightnessctl -q -n 5% set 10%- ;;
+esac
+pct=$(brightnessctl -m | cut -d, -f4 | tr -d %)
+notify-send -a osd -u low -h string:x-dunst-stack-tag:brightness -h "int:value:$pct" "Brightness" "$pct%"

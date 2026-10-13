@@ -1,0 +1,10 @@
+# Personal overlay: identity, private hosts, encrypted secrets. Goes onto the USB stick, never into git.
+/personal/
+# ISO / Ventoy downloads (install/prepare-stick.sh)
+/cache/
+# One-off migration scripts for the original laptop
+/power-setup.sh
+/upgrade-setup.sh
+packages/.installed-aur.txt
+__pycache__/
+*.~[0-9]*~
