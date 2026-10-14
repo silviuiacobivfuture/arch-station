@@ -67,6 +67,8 @@ alias cves='arch-audit --upgradable'
 [ -f /usr/share/doc/pkgfile/command-not-found.bash ] && . /usr/share/doc/pkgfile/command-not-found.bash
 # recoverable delete: `del file` moves to trash (`trash-list`, `trash-restore`)
 command -v trash-put >/dev/null && alias del='trash-put'
+# clipboard: `cmd | cpb` copies, `cpb` alone (nothing piped) prints the clipboard
+cpb() { if [ -t 0 ]; then xclip -selection clipboard -o; else xclip -selection clipboard; fi; }
 # tb [words]: fuzzy-search the toolbox cheat sheet (same content as Ctrl+Shift+Alt+L); Enter copies
 tb() {
   local pick

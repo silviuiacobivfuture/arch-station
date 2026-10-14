@@ -21,6 +21,7 @@ Generated from [`home/.config/toolbox-cheatsheet/sheet.txt`](../home/.config/too
 | `station docs` | read the good-to-know guide in the terminal |
 | `station` | list all station commands |
 | `del <file>` | move to trash instead of deleting (trash-list, trash-restore, trash-empty) |
+| `<cmd> \| cpb / cpb` | copy output to the clipboard / print the clipboard |
 | `Super+n` | night light on/off (gammastep) |
 | `Super+`` | drop-down terminal |
 | `Super+Shift+Escape` | power menu: lock, suspend, log out, reboot, shut down |
