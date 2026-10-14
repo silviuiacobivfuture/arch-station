@@ -4,10 +4,10 @@
 #   mkdir -p /root/usb && mount -o ro /dev/disk/by-label/ARCHSTATION /root/usb
 #   bash /root/usb/arch-station/install/live-install.sh
 #
-# Pre-fills archinstall with archinstall/user_configuration.json (i3, NM, pipewire,
-# systemd-boot, Europe/Bucharest, user "dev" with sudo). The ONLY things left to pick
-# in the archinstall menu are the disk ("Disk configuration" -> best-effort default
-# layout -> pick the laptop's drive -> ext4) and then "Install".
+# Pre-fills archinstall with install/archinstall.json (i3, NM, pipewire, systemd-boot,
+# Europe/Bucharest, user "dev" with sudo) plus the disk: the internal drive you pick here,
+# wiped, EFI /boot + ext4 / encrypted with LUKS (passphrase asked at every boot).
+# In the archinstall menu you only review and choose "Install".
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # repo root
@@ -42,40 +42,80 @@ done
 HASH="$(openssl passwd -6 -stdin <<<"$P1")"
 unset P1 P2
 
-# Test hook (VM runs only): ARCH_STATION_DISK_JSON=<file with a disk_config> pre-answers the
-# disk question and makes archinstall run --silent. Never set it on the real laptop.
-python3 - "$CFG_SRC" "$WORK/config.json" "$HOST" "${ARCH_STATION_DISK_JSON:-}" <<'PY'
+# Disk + encryption. VM runs pass ARCH_STATION_DISK_JSON (unencrypted, nobody at the console).
+DISK_JSON="$WORK/disk.json"
+LUKS_PW=""
+if [ -n "${ARCH_STATION_DISK_JSON:-}" ]; then
+  cp "$ARCH_STATION_DISK_JSON" "$DISK_JSON"
+else
+  mapfile -t DISKS < <(lsblk -dnpo NAME,TYPE,RM,TRAN | awk '$2 == "disk" && $3 == 0 && $4 != "usb" { print $1 }')
+  [ "${#DISKS[@]}" -gt 0 ] || { echo "No internal disk found (lsblk)."; exit 1; }
+  echo; echo "Internal disks:"
+  lsblk -dno NAME,SIZE,MODEL "${DISKS[@]}" | nl -w2 -s') '
+  while :; do
+    read -r -p "Install on which disk [1]: " N; N="${N:-1}"
+    [[ "$N" =~ ^[0-9]+$ ]] && [ "$N" -ge 1 ] && [ "$N" -le "${#DISKS[@]}" ] && break
+  done
+  DISK="${DISKS[$((N-1))]}"
+  read -r -p "EVERYTHING on $DISK will be erased. Type the disk name ($(basename "$DISK")) to confirm: " C
+  [ "$C" = "$(basename "$DISK")" ] || { echo "Not confirmed, nothing touched."; exit 1; }
+
+  echo; echo "Disk encryption passphrase: asked at every boot, before login. Lose it and the data is gone."
+  while :; do
+    read -r -s -p "Encryption passphrase (min 8 chars): " L1; echo
+    read -r -s -p "Repeat: " L2; echo
+    [ "${#L1}" -ge 8 ] && [ "$L1" = "$L2" ] && break
+    echo "Too short or mismatch, try again."
+  done
+  LUKS_PW="$L1"; unset L1 L2
+  python3 "$HERE/install/disk-layout.py" "$DISK" luks > "$DISK_JSON"
+fi
+
+# Test hook (VM runs only): ARCH_STATION_DISK_JSON=<file with a disk_config> replaces the disk
+# questions (no encryption) and makes archinstall run --silent. Never set it on the real laptop.
+python3 - "$CFG_SRC" "$WORK/config.json" "$HOST" "$DISK_JSON" <<'PY'
 import json, sys
 src, dst, host, disk = sys.argv[1:]
 cfg = json.load(open(src))
 cfg["hostname"] = host
-if disk:
-    cfg["disk_config"] = json.load(open(disk))
+cfg["disk_config"] = json.load(open(disk))
 json.dump(cfg, open(dst, "w"), indent=2)
 PY
 AI_ARGS=()
 [ -n "${ARCH_STATION_DISK_JSON:-}" ] && AI_ARGS+=(--silent)
 
-python3 - "$WORK/creds.json" "$HASH" <<'PY'
-import json, sys
+(umask 077; LUKS_PW="$LUKS_PW" python3 - "$WORK/creds.json" "$HASH" <<'PY'
+import json, os, sys
 dst, h = sys.argv[1:]
-json.dump({"users": [{"username": "dev", "enc_password": h, "sudo": True, "groups": ["wheel"]}],
-           "root_enc_password": h}, open(dst, "w"), indent=2)
+creds = {"users": [{"username": "dev", "enc_password": h, "sudo": True, "groups": ["wheel"]}],
+         "root_enc_password": h}
+if os.environ.get("LUKS_PW"):
+    creds["encryption_password"] = os.environ["LUKS_PW"]   # read by archinstall for disk_encryption
+json.dump(creds, open(dst, "w"), indent=2)
 PY
-chmod 600 "$WORK/creds.json"
+)
+unset LUKS_PW
 
 cat <<MSG
 
 ==> Starting archinstall with your pre-made config.
-    In the menu:  Disk configuration -> "Use a best-effort default partition layout"
-                  -> select the laptop's internal drive (it WILL be wiped) -> ext4
-                  -> (separate /home: your call, "No" is simplest)
-    Then choose:  Install
+    Everything is pre-filled, including the disk (wiped, LUKS-encrypted ext4).
+    Review "Disk configuration" if you like, then choose:  Install
 MSG
 read -r -p "Press Enter to continue..."
 
 archinstall --config "$WORK/config.json" --creds "$WORK/creds.json" "${AI_ARGS[@]}"
 rm -f "$WORK/creds.json"
+
+# archinstall silently skips encryption if it gets no passphrase, so check the result.
+if [ -n "${DISK:-}" ]; then
+  if lsblk -no FSTYPE "$DISK" | grep -qx crypto_LUKS; then
+    echo "==> Root partition on $DISK is LUKS-encrypted."
+  else
+    echo "!!! WARNING: no LUKS partition found on $DISK. The install is NOT encrypted."
+    read -r -p "Press Enter to continue anyway, or Ctrl+C and re-run live-install.sh..."
+  fi
+fi
 
 # Drop the bundle into the new system so bootstrap.sh is waiting in ~/arch-station.
 TARGET=""

@@ -54,14 +54,20 @@ Without the wizard: `tools/make-secrets.sh`, then `sudo install/prepare-stick.sh
    mkdir -p /root/usb && mount -o ro /dev/disk/by-label/ARCHSTATION /root/usb
    bash /root/usb/arch-station/install/live-install.sh
    ```
-   It asks for a **hostname** (default `arch-station`) and a **password** (user `dev`, sudo;
-   root gets the same). archinstall then opens with everything pre-filled: i3, lightdm,
-   NetworkManager, PipeWire, Bluetooth, power-profiles-daemon, systemd-boot, `linux` +
-   `linux-lts`, zram, Europe/Bucharest, US keyboard.
-5. **In archinstall** you only do: *Disk configuration* → *Use a best-effort default
-   partition layout* → the internal drive → *ext4* → (separate /home: No) → *Install*.
-   **The whole drive is wiped.** No dual boot, no disk encryption.
-6. When it finishes: `reboot`, remove the stick.
+   It asks for:
+   - a **hostname** (default `arch-station`),
+   - a **password** (user `dev`, sudo; root gets the same),
+   - the **disk** (internal drives only; type its name to confirm the wipe),
+   - a **disk encryption passphrase** (at least 8 characters). You type it at every boot,
+     before login. **If you lose it, the data is gone**: keep it in your password manager.
+
+   archinstall then opens with everything pre-filled: i3, lightdm, NetworkManager, PipeWire,
+   Bluetooth, power-profiles-daemon, systemd-boot, `linux` + `linux-lts`, zram,
+   Europe/Bucharest, US keyboard, and the disk: EFI `/boot` + ext4 `/` inside LUKS2.
+5. **In archinstall** just choose *Install*. **The whole drive is wiped.** No dual boot.
+   Afterwards the script checks the root partition really is LUKS-encrypted and warns if not.
+6. When it finishes: `reboot`, remove the stick. Each boot now stops at
+   `Enter passphrase for /dev/...` before the login screen.
 
 ## 3. First login
 
@@ -91,6 +97,7 @@ Steps: `packages aur flatpak dotfiles system services desktop personal secrets v
 | `Not booted in UEFI mode` from live-install | reboot, pick the stick's **UEFI** entry in F12 |
 | `No internet` | `iwctl` as above; `ping archlinux.org`; on captive Wi-Fi use a phone hotspot |
 | `/dev/disk/by-label/ARCHSTATION` missing | `lsblk -f` and mount the small FAT32 partition by name, e.g. `/dev/sdb3` |
+| Wrong passphrase at boot | it re-asks; Caps Lock and the keyboard layout are US at that point |
 | archinstall fails on the disk | re-run `live-install.sh`; pick the internal drive (`nvme0n1`), never the stick |
 | bootstrap fails mid-way | fix the cause (often network), re-run the same command: every step is safe to repeat |
 | wrong secrets passphrase | `station bootstrap secrets` to retry just that step |

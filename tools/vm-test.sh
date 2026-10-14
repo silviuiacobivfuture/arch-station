@@ -95,17 +95,8 @@ exec > >(tee /dev/ttyS0) 2>&1
 set -x
 H=http://10.0.2.2:$HTTP_PORT
 mkdir -p /root/usb && curl -fsS \$H/bundle.tgz | tar -xzf - -C /root/usb
-# archinstall's own layout suggestion for the VM disk (= "best-effort default layout" in the menu)
-python3 - <<'PY' > /root/disk.json
-import json
-from pathlib import Path
-from archinstall.lib.disk.device_handler import device_handler
-from archinstall.lib.interactions.disk_conf import suggest_single_disk_layout
-from archinstall.lib.models.device import DiskLayoutConfiguration, DiskLayoutType, FilesystemType
-dev = device_handler.get_device(Path('/dev/vda'))
-mod = suggest_single_disk_layout(dev, filesystem_type=FilesystemType.Ext4, separate_home=False)
-print(json.dumps(DiskLayoutConfiguration(config_type=DiskLayoutType.Default, device_modifications=[mod]).json()))
-PY
+# archinstall's own layout suggestion for the VM disk (= "best-effort default layout"), unencrypted
+python3 /root/usb/arch-station/install/disk-layout.py /dev/vda plain > /root/disk.json
 cat /root/disk.json
 printf 'arch-station\n$PW\n$PW\n\n' | ARCH_STATION_DISK_JSON=/root/disk.json bash /root/usb/arch-station/install/live-install.sh
 rc=\$?
