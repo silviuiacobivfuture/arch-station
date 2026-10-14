@@ -20,7 +20,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PERSONAL="$HERE/personal"
 STEPS=(packages aur flatpak dotfiles system services desktop personal secrets tailnet finish)
 BACKUP="$HOME/.local/state/arch-station/backup-$(date +%Y%m%d-%H%M%S)"
-MOONLIGHT_CONF="$HOME/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"
+MOONLIGHT_CONF="$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf"   # native moonlight-qt
 
 log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
@@ -73,9 +73,11 @@ step_flatpak() {
   sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
   local apps; mapfile -t apps < <(list "$HERE/packages/flatpak.txt")
   [ ${#apps[@]} -eq 0 ] || sudo flatpak install -y --noninteractive flathub "${apps[@]}"
-  # Moonlight decodes with VAAPI only if the flatpak runtime has the Intel driver
-  grep -q '^GenuineIntel' <(lscpu | awk '/Vendor ID/{print $3}') && \
+  # a Flatpak Moonlight decodes with VAAPI only if its runtime has the Intel driver
+  # (the station uses native moonlight-qt now, which uses the system intel-media-driver)
+  if grep -q '^com.moonlight_stream.Moonlight' "$HERE/packages/flatpak.txt" && lscpu | grep -q GenuineIntel; then
     sudo flatpak install -y --noninteractive flathub org.freedesktop.Platform.VAAPI.Intel || true
+  fi
 }
 
 step_dotfiles() {
@@ -184,10 +186,15 @@ step_secrets() {
       find "$HOME/.ssh" -type f \( -name '*.pub' -o -name 'known_hosts*' \) -exec chmod 644 {} +
     fi
     # Moonlight pairing (client cert/key + paired hosts): no re-pairing on a new machine
-    if [ -f "$h/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf" ]; then
-      install -D -m 600 "$h/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf" "$MOONLIGHT_CONF"
-      python3 "$HERE/tools/moonlight-settings.py" apply "$HERE/config/moonlight.ini" "$MOONLIGHT_CONF"
-    fi
+    # (archives made before 2026-10-14 carry the old Flatpak location)
+    local mc
+    for mc in "$h/.config/Moonlight Game Streaming Project/Moonlight.conf" "$h/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"; do
+      if [ -f "$mc" ]; then
+        install -D -m 600 "$mc" "$MOONLIGHT_CONF"
+        python3 "$HERE/tools/moonlight-settings.py" apply "$HERE/config/moonlight.ini" "$MOONLIGHT_CONF"
+        break
+      fi
+    done
     if [ -d "$h/.config/ssh-tunnels" ]; then
       mkdir -p "$HOME/.config/ssh-tunnels"
       cp -a "$h/.config/ssh-tunnels/." "$HOME/.config/ssh-tunnels/"

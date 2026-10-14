@@ -18,7 +18,7 @@ commands to run with the `!` prefix.
 
 3. **Secrets.** If `personal/` exists, check `personal/secrets.tar.gpg`:
    - It is stale when any of these is newer than it: `~/.ssh/*`,
-     `~/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf`,
+     `~/.config/Moonlight Game Streaming Project/Moonlight.conf`,
      or files under `/etc/openvpn/client`.
    - If it is stale or missing, tell the user and give them `! station secrets`. It asks for
      sudo and a passphrase they must remember for the install.

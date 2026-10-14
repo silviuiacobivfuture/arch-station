@@ -1,2 +1,2 @@
-# Flatpak apps from Flathub (same as on the desktop).
-com.moonlight_stream.Moonlight
+# Flatpak apps from Flathub, one per line. (Moonlight moved to the native moonlight-qt
+# package on 2026-10-14: it honors capturesyskeys / keyboard grab, the Flatpak did not.)

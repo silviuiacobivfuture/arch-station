@@ -12,7 +12,7 @@ OUT="$HERE/../personal/secrets.tar.gpg"; mkdir -p "$(dirname "$OUT")"
 SECRET_PATHS=(
   "home/$USER/.ssh"                    # all keys + known_hosts + authorized_keys
   "home/$USER/.config/ssh-tunnels"     # tunnel-1.pass
-  "home/$USER/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"   # Moonlight pairing (client cert/key, paired hosts)
+  "home/$USER/.config/Moonlight Game Streaming Project/Moonlight.conf"   # Moonlight pairing (client cert/key, paired hosts)
   "etc/openvpn/client"               # OpenVPN client configs (openvpn-client@<name>)
 )
 

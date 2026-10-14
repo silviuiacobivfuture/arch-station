@@ -26,7 +26,13 @@ if [ -n "${VPN_SERVICE:-}" ]; then
   [ "$rc" -eq 0 ] && touch "$MARK"
 fi
 
-flatpak run com.moonlight_stream.Moonlight stream "$HOST" "$APP"
+# Native moonlight-qt (honors capturesyskeys / keyboard-grab; the Flatpak did not
+# and has been removed). Fall back to the Flatpak only if someone reinstalls it.
+if command -v moonlight >/dev/null 2>&1; then
+  moonlight stream "$HOST" "$APP"
+else
+  flatpak run com.moonlight_stream.Moonlight stream "$HOST" "$APP"
+fi
 
 [ -n "${VPN_SERVICE:-}" ] || exit 0
 exec 9>"$LOCK"

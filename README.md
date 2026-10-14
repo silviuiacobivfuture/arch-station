@@ -27,7 +27,7 @@ gitignored `personal/` overlay that travels on the USB stick next to the repo. S
   linters, Kubernetes/cloud/IaC CLIs, podman + virt-manager, media and office apps, printing,
   password managers, Arch helpers (pkgfile command-not-found, rebuild-detector, downgrade,
   offline wiki `wiki-search`, timeshift).
-- **Streaming client**: Moonlight (Flatpak) with Intel VAAPI hardware decoding, Wi-Fi
+- **Streaming client**: native Moonlight (`moonlight-qt`: keyboard grab works) with Intel VAAPI hardware decoding, Wi-Fi
   power-save off to avoid stutter.
 
 | Key | Action |

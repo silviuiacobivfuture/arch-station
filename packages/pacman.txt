@@ -92,6 +92,7 @@ kubectl
 helm
 starship
 flatpak
+moonlight-qt         # game/desktop streaming client (native: keyboard grab works, uses intel-media-driver for VAAPI)
 
 # --- added 2026-10-14: maintenance, desktop helpers, CLI upgrades, backups
 pacman-contrib       # paccache (cache cleanup timer), checkupdates, pacdiff

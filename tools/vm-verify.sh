@@ -13,6 +13,7 @@ list() { grep -vE '^\s*(#|$)' "$1" | awk '{print $1}'; }
 missing=$(for p in $(list "$R/packages/pacman.txt") $(list "$R/packages/aur.txt"); do pacman -Qq "$p" >/dev/null 2>&1 || pacman -Qqg "$p" >/dev/null 2>&1 || echo "$p"; done)
 [ -z "$missing" ] && pass "all pacman+AUR packages installed" || fail "packages missing: $(echo $missing)"
 for a in $(list "$R/packages/flatpak.txt"); do check "flatpak $a" flatpak info "$a"; done
+check "moonlight (native) installed" command -v moonlight
 check "kernel linux-lts installed" pacman -Q linux-lts
 check "boot menu has linux-lts entry" bash -c "sudo bootctl list 2>/dev/null | grep -q 'vmlinuz-linux-lts'"
 
@@ -43,7 +44,7 @@ check "i3 config valid (with include)" i3 -C -c "$HOME/.config/i3/config"
 check "font: SpaceMono Nerd Font" bash -c "fc-list | grep -q 'SpaceMono Nerd Font'"
 check "bashrc loads cleanly" bash -c 'bash -ic "type z && type ll" 2>&1 | grep -q "is aliased\|function"'
 check "git uses delta" bash -c '[ "$(git config core.pager)" = delta ]'
-check "moonlight stream settings applied" bash -c 'grep -q "^fps=" "$HOME/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"'
+check "moonlight stream settings applied" bash -c 'grep -q "^fps=" "$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf"'
 check "ssh AddKeysToAgent" grep -q AddKeysToAgent "$HOME/.ssh/config"
 check "pre-commit hook path set in repo" bash -c "[ \"\$(git -C $R config core.hooksPath)\" = tools/hooks ]"
 

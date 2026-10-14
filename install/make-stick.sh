@@ -55,7 +55,7 @@ step "3/7  Personal overlay and secrets"
 if [ -d "$ROOT/personal" ]; then
   ok "personal/ present: $(find "$ROOT/personal" -type f | wc -l) files (private bindings, aliases, git identity, VPN toggle)"
   S="$ROOT/personal/secrets.tar.gpg"
-  MC="$HOME/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"
+  MC="$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf"
   if [ ! -f "$S" ]; then
     warn "no secrets.tar.gpg: SSH keys, VPN configs and Moonlight pairing would NOT be on the stick"
     ask "Create it now (tools/make-secrets.sh, asks sudo + a new passphrase)?" Y && tools/make-secrets.sh
