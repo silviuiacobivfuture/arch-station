@@ -63,6 +63,8 @@ phase_install() {
   iso="$(awk '/archlinux-[0-9.]+-x86_64\.iso$/{print $2; exit}' "$CACHE/arch-sha256sums.txt")"
   [ -s "$CACHE/$iso" ] || curl -fL --retry 3 -o "$CACHE/$iso.part" "$mir/$iso" && { [ -s "$CACHE/$iso" ] || mv "$CACHE/$iso.part" "$CACHE/$iso"; }
   (cd "$CACHE" && grep " $iso\$" arch-sha256sums.txt | sha256sum -c --quiet -)
+  # bsdtar keeps the ISO's read-only directory modes; make them writable so a rerun can delete them
+  [ -d "$W/iso" ] && chmod -R u+w "$W/iso"
   rm -rf "$W/iso" && mkdir -p "$W/iso"
   bsdtar -xf "$CACHE/$iso" -C "$W/iso" arch/boot/x86_64/vmlinuz-linux arch/boot/x86_64/initramfs-linux.img 'loader/entries/*'
   # The plain Linux entry; its filename changes between ISO releases (…x86_64-linux.conf, 01-archiso-linux.conf).
