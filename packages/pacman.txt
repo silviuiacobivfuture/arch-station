@@ -72,6 +72,7 @@ tailscale
 # --- audio / bluetooth
 pipewire-pulse
 pavucontrol
+pulsemixer
 blueman
 bluez-utils
 

@@ -199,6 +199,7 @@ Generated from [`home/.config/toolbox-cheatsheet/sheet.txt`](../home/.config/too
 
 | Command / keys | What it does |
 |---|---|
+| `pulsemixer` | volume per app, output and mic in the terminal (pavucontrol = the window version) |
 | `mpv <file-or-url>` | play anything; space pause, arrows seek, q quit |
 | `ffmpeg -i in.mkv -c copy out.mp4` | change container without re-encoding |
 | `ffmpeg -ss 00:01:00 -to 00:02:00 -i in.mp4 -c copy clip.mp4` | cut a clip |
