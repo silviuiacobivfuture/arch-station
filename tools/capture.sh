@@ -28,4 +28,6 @@ if [ -d "$ROOT/personal" ]; then
   [ -f "$ROOT/personal/system.list" ] && copy_set "$ROOT/personal/system.list" "" "$ROOT/personal/system"
 fi
 pacman -Qqem > "$ROOT/packages/.installed-aur.txt" 2>/dev/null || true
+MC="$HOME/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"
+[ -f "$MC" ] && python3 "$ROOT/tools/moonlight-settings.py" export "$MC" "$ROOT/config/moonlight.ini" && echo "  moonlight stream settings -> config/moonlight.ini"
 "$ROOT/tools/check-clean.sh"

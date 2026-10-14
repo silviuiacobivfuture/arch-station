@@ -43,6 +43,7 @@ check "i3 config valid (with include)" i3 -C -c "$HOME/.config/i3/config"
 check "font: SpaceMono Nerd Font" bash -c "fc-list | grep -q 'SpaceMono Nerd Font'"
 check "bashrc loads cleanly" bash -c 'bash -ic "type z && type ll" 2>&1 | grep -q "is aliased\|function"'
 check "git uses delta" bash -c '[ "$(git config core.pager)" = delta ]'
+check "moonlight stream settings applied" bash -c 'grep -q "^fps=" "$HOME/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"'
 check "ssh AddKeysToAgent" grep -q AddKeysToAgent "$HOME/.ssh/config"
 check "pre-commit hook path set in repo" bash -c "[ \"\$(git -C $R config core.hooksPath)\" = tools/hooks ]"
 

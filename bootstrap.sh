@@ -20,6 +20,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PERSONAL="$HERE/personal"
 STEPS=(packages aur flatpak dotfiles system services desktop personal secrets tailnet finish)
 BACKUP="$HOME/.local/state/arch-station/backup-$(date +%Y%m%d-%H%M%S)"
+MOONLIGHT_CONF="$HOME/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"
 
 log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
@@ -127,6 +128,8 @@ step_desktop() {
     mv "$HOME/.ssh/config.new" "$HOME/.ssh/config"; chmod 600 "$HOME/.ssh/config"
   fi
   git -C "$HERE" config core.hooksPath tools/hooks 2>/dev/null || true
+  # Moonlight stream settings (resolution, fps, window mode); pairing comes from secrets
+  python3 "$HERE/tools/moonlight-settings.py" apply "$HERE/config/moonlight.ini" "$MOONLIGHT_CONF"
   # rustup ships no toolchain; give it the stable one so cargo/rustc work
   if command -v rustup >/dev/null && ! rustup toolchain list 2>/dev/null | grep -q stable; then
     rustup default stable || warn "rustup default stable failed (offline?)"
@@ -178,6 +181,11 @@ step_secrets() {
       cp -a "$h/.ssh/." "$HOME/.ssh/"
       find "$HOME/.ssh" -type f -exec chmod 600 {} +
       find "$HOME/.ssh" -type f \( -name '*.pub' -o -name 'known_hosts*' \) -exec chmod 644 {} +
+    fi
+    # Moonlight pairing (client cert/key + paired hosts): no re-pairing on a new machine
+    if [ -f "$h/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf" ]; then
+      install -D -m 600 "$h/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf" "$MOONLIGHT_CONF"
+      python3 "$HERE/tools/moonlight-settings.py" apply "$HERE/config/moonlight.ini" "$MOONLIGHT_CONF"
     fi
     if [ -d "$h/.config/ssh-tunnels" ]; then
       mkdir -p "$HOME/.config/ssh-tunnels"

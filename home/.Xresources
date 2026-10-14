@@ -1,1 +1,3 @@
 Xcursor.size: 16
+! Text scaling for X11 apps (GTK, Brave, i3, rofi, dunst): 96 = 100%, 108 = 112.5%
+Xft.dpi: 108
