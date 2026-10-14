@@ -222,6 +222,7 @@ Generated from [`home/.config/toolbox-cheatsheet/sheet.txt`](../home/.config/too
 | `Ctrl+Alt+Shift+M` | toggle mouse mode (remote desktop vs gaming) |
 | `Ctrl+Alt+Shift+V` | type the clipboard text into the remote |
 | `Ctrl+Shift+x` | i3 passthrough mode: all keys go to the stream |
+| `moonlight-stream <host> [app]` | stream; shared VPN stays up until the last Moonlight window closes |
 
 ## tmux (prefix = Ctrl+b)
 

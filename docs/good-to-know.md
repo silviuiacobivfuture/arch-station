@@ -82,6 +82,10 @@ New machine: [usb-install.md](usb-install.md).
   paired hosts) only in the encrypted secrets: a rebuilt machine needs no re-pairing.
 - In-stream: `Ctrl+Alt+Shift+` **S** stats, **Q** quit, **Z** release mouse/keyboard, **X**
   fullscreen, **V** paste clipboard as typing.
+- **Shared VPN across streams**: launch streams through `moonlight-stream <host>` (your
+  personal launch scripts do). The VPN set in `~/.config/moonlight-stream.env` comes up with
+  the first stream and goes down only when the **last** Moonlight window closes; a VPN you
+  switched on yourself is never dropped.
 - Wi-Fi power saving is off on purpose (it causes stutter). `mtr <host>` shows where lag comes from.
 
 ## When something breaks

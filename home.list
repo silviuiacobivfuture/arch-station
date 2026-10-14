@@ -36,3 +36,4 @@ Pictures/Wallpapers/series.py
 .local/bin/toolbox-cheatsheet
 .config/toolbox-cheatsheet/sheet.txt
 .local/bin/station
+.local/bin/moonlight-stream

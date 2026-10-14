@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# moonlight-stream <host> [app]: start a Moonlight stream, optionally through a VPN that is
+# shared between sessions.
+#
+# VPN handling is on when ~/.config/moonlight-stream.env (personal, not in the repo) sets:
+#   VPN_SERVICE=openvpn-client@<name>.service   systemd unit of the VPN
+#   VPN_ENSURE=~/.local/bin/vpn-ensure          optional: brings it up and waits for the host;
+#                                               exit 0 = started it, 1 = already up, 2 = failed
+# Start: bring the VPN up if needed; if a Moonlight launch started it, leave a marker.
+# Exit:  drop the VPN only when NO other Moonlight session is still open AND a Moonlight
+#        launch started it. A VPN switched on by hand is never touched.
+# A lock + short settle delay keeps two sessions closing at once from racing.
+HOST="${1:?usage: moonlight-stream <host> [app]}"; APP="${2:-Desktop}"
+CONF="$HOME/.config/moonlight-stream.env"
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF"
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
+MARK="$RUN/moonlight-vpn-owned"
+LOCK="$RUN/moonlight-vpn.lock"
+
+if [ -n "${VPN_SERVICE:-}" ]; then
+  if [ -n "${VPN_ENSURE:-}" ]; then
+    "${VPN_ENSURE/#\~/$HOME}"; rc=$?
+  elif systemctl is-active --quiet "$VPN_SERVICE"; then rc=1
+  else sudo /usr/bin/systemctl start "$VPN_SERVICE"; rc=$?; fi
+  [ "$rc" -eq 0 ] && touch "$MARK"
+fi
+
+flatpak run com.moonlight_stream.Moonlight stream "$HOST" "$APP"
+
+[ -n "${VPN_SERVICE:-}" ] || exit 0
+exec 9>"$LOCK"
+flock 9
+sleep 1                                 # let a window that is closing right now finish exiting
+others=$(pgrep -x "${MOONLIGHT_PROC:-moonlight}" | wc -l)   # MOONLIGHT_PROC: tests only
+name="${VPN_SERVICE%.service}"; name="${name#*@}"
+if [ "$others" -gt 0 ]; then
+  notify-send -t 3000 "VPN" "Kept up ($name): $others other Moonlight session(s) still open" || true
+elif [ -f "$MARK" ] && systemctl is-active --quiet "$VPN_SERVICE"; then
+  sudo /usr/bin/systemctl stop "$VPN_SERVICE"
+  rm -f "$MARK"
+  notify-send -t 3000 "VPN" "Disconnected ($name): last Moonlight session closed" || true
+else
+  rm -f "$MARK"                         # VPN already down, or it was switched on by hand
+fi
