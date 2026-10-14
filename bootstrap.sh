@@ -64,7 +64,9 @@ step_aur() {
   if command -v rustup >/dev/null && ! rustup toolchain list 2>/dev/null | grep -q stable; then
     rustup default stable || warn "rustup default stable failed (offline?)"
   fi
-  tmp="$(mktemp -d)"
+  # Build on disk, not in /tmp: /tmp is RAM-backed with a per-user quota, and large
+  # packages (google-cloud-cli) overflow it on machines with less memory.
+  mkdir -p "$HOME/.cache"; tmp="$(mktemp -d -p "$HOME/.cache" aur-build.XXXXXX)"
   for p in "${pkgs[@]}"; do
     if pacman -Qq "$p" >/dev/null 2>&1; then echo "  $p already installed"; continue; fi
     git clone --depth 1 "https://aur.archlinux.org/$p.git" "$tmp/$p"
