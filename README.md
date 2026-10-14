@@ -91,7 +91,7 @@ personal overlay.
 | `station bootstrap [step…]` | run bootstrap: everything, or only the named steps (see [steps](#bootstrap-steps)) |
 | `station secrets` | re-encrypt SSH keys, VPN configs and Moonlight pairing into `personal/secrets.tar.gpg` |
 | `station verify` | check this machine matches the repo: packages, files, services, firewall (PASS/FAIL) |
-| `station vm-test [verify]` | full install + bootstrap + checks in a throwaway VM (`verify`: only re-run the checks) |
+| `station vm-test [verify\|clean] [--window] [--clean]` | full install + bootstrap + checks in a throwaway VM. `--window` shows it, `--clean` deletes everything afterwards, `clean` deletes now |
 | `station status` | `git status` and the last 5 commits |
 | `station path` | print the repo path, e.g. `cd "$(station path)"` |
 | `station docs` | read `docs/good-to-know.md` in the terminal |
@@ -237,14 +237,21 @@ git -C "$(station path)" push
 | `station verify` | this machine against the repo | seconds |
 | `station vm-test` | the whole path in a VM: Arch ISO → `live-install.sh` → `bootstrap.sh` → checks → desktop screenshots | 40-90 min, ~4 GB download |
 | `station vm-test verify` | re-run only the checks against the last VM | minutes |
+| `station vm-test --window --clean` | the same, watched live in a window; you can use the installed desktop at the end, closing the window finishes and deletes everything | as above |
 | `sudo install/test-stick-in-vm.sh /dev/sdX` | the real stick, booted in a VM window | as long as you click |
 
 `vm-test` needs `qemu-base`, `edk2-ovmf` and KVM, no root. It uses a synthetic personal
 overlay with dummy secrets, so no real keys or hosts enter the VM, and it installs without
 disk encryption (nobody is at the console to type a passphrase). Work files live in
-`~/.cache/arch-station-vmtest` (delete it afterwards to reclaim the space); ISOs are cached in
-`cache/`. The VM has no window; once installed, `ssh -p 2299 -i ~/.cache/arch-station-vmtest/id_test dev@127.0.0.1`
-gets a shell in it.
+`~/.cache/arch-station-vmtest` and the ISO in `cache/` (`station vm-test clean` removes both).
+Without `--window` the VM is invisible; once installed,
+`ssh -p 2299 -i ~/.cache/arch-station-vmtest/id_test dev@127.0.0.1` gets a shell in it.
+`--window` needs `qemu-ui-gtk`; inside the VM the user is `dev`, password `vmtest`.
+
+**Why it takes 40-90 minutes:** the VM is a separate computer with nothing installed, so it
+downloads and installs everything itself, exactly like a new laptop would: the base system
+via archinstall (~10-20 min), then bootstrap installs the full package list (~2-3 GB) and
+compiles the AUR packages from source (~20-60 min). Your internet speed decides most of it.
 
 ### Personal overlay and secrets
 

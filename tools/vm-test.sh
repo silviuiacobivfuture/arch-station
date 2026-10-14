@@ -3,6 +3,11 @@
 #
 #   tools/vm-test.sh            # install -> bootstrap -> verify -> screenshot (40-90 min, ~4 GB download)
 #   tools/vm-test.sh verify     # re-run only the checks against the VM disk from the last run
+#   tools/vm-test.sh clean      # delete the VM disk, work files and cached Arch ISOs
+#
+# Options (any order):  --window  show the VM in a window (needs qemu-ui-gtk); at the end the
+#                                 installed desktop stays open until you close the window
+#                       --clean   run `clean` when the test ends, pass or fail
 #
 # 1. Boots the official Arch ISO (sha256-verified, cached in ./cache) with UEFI firmware.
 # 2. The ISO's own `script=` hook runs install/live-install.sh exactly as on the stick:
@@ -19,6 +24,20 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 W="${VMTEST_DIR:-$HOME/.cache/arch-station-vmtest}"
 CACHE="$ROOT/cache"
 SSH_PORT=2299 HTTP_PORT=8799 PW=vmtest
+
+WINDOW=0 CLEAN=0 ARGS=()
+for a in "$@"; do
+  case "$a" in --window) WINDOW=1 ;; --clean) CLEAN=1 ;; *) ARGS+=("$a") ;; esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+clean() {
+  [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true
+  [ -d "$W" ] && chmod -R u+w "$W" && rm -rf "$W"
+  rm -f "$CACHE"/archlinux-*.iso "$CACHE"/archlinux-*.iso.part "$CACHE"/arch-sha256sums.txt
+  echo "[vm-test] cleaned: $W and the cached Arch ISO"
+}
+if [ "${1:-}" = clean ]; then clean; exit 0; fi
 mkdir -p "$W" "$CACHE"
 
 log()  { printf '\n\033[1;36m[vm-test %(%H:%M:%S)T] %s\033[0m\n' -1 "$*"; }
@@ -27,13 +46,18 @@ for t in qemu-system-x86_64 qemu-img bsdtar curl python3 ssh ssh-keygen gpg; do 
 [ -w /dev/kvm ] || die "/dev/kvm not writable"
 OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
 [ -f "$OVMF_CODE" ] || die "UEFI firmware missing: sudo pacman -S edk2-ovmf"
+DISPLAY_OPT=(-display none)
+if [ "$WINDOW" = 1 ]; then
+  qemu-system-x86_64 -display help 2>/dev/null | grep -qx gtk || die "--window needs the QEMU window: sudo pacman -S qemu-ui-gtk"
+  DISPLAY_OPT=(-display gtk,zoom-to-fit=on)
+fi
 
 SSH=(ssh -p "$SSH_PORT" -i "$W/id_test" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 dev@127.0.0.1)
 QEMU_COMMON=(-enable-kvm -cpu host -m 6144 -smp 4 -machine q35
   -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE"
   -drive if=pflash,format=raw,file="$W/vars.fd"
   -drive file="$W/disk.qcow2",if=virtio,format=qcow2
-  -vga std -display none -monitor unix:"$W/monitor.sock",server,nowait)
+  -vga std "${DISPLAY_OPT[@]}" -monitor unix:"$W/monitor.sock",server,nowait)
 
 wait_ssh() {  # <timeout-s>
   local t=0; until "${SSH[@]}" true 2>/dev/null; do sleep 5; t=$((t+5)); [ $t -lt "$1" ] || return 1; done
@@ -48,11 +72,13 @@ PY
     || cp "$W/shot.ppm" "${1%.png}.ppm"
 }
 stop_vm() { [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true; rm -f "$W/qemu.pid"; }
-trap 'stop_vm; [ -n "${HTTP_PID:-}" ] && kill "$HTTP_PID" 2>/dev/null || true' EXIT
+trap 'stop_vm; [ -n "${HTTP_PID:-}" ] && kill "$HTTP_PID" 2>/dev/null || true; [ "$CLEAN" = 1 ] && clean' EXIT
 
 boot_disk() {
+  local bg=(-daemonize); [ "$WINDOW" = 1 ] && bg=()   # a window needs QEMU attached to this X session
   qemu-system-x86_64 "${QEMU_COMMON[@]}" -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22 \
-    -serial file:"$W/serial-disk.log" -daemonize -pidfile "$W/qemu.pid"
+    -serial file:"$W/serial-disk.log" "${bg[@]}" -pidfile "$W/qemu.pid" &
+  [ "$WINDOW" = 1 ] || wait $!
   wait_ssh 300 || die "installed system did not come up on ssh (see $W/serial-disk.log)"
 }
 
@@ -152,6 +178,10 @@ phase_verify() {
   sleep 25; screenshot "$W/desktop.png"
   "${SSH[@]}" "DISPLAY=:0 xfce4-terminal >/dev/null 2>&1 & sleep 6; DISPLAY=:0 rofi -show drun >/dev/null 2>&1 & sleep 3" || true
   screenshot "$W/desktop-apps.png"
+  if [ "$WINDOW" = 1 ]; then
+    log "the installed station is open in the QEMU window (user dev, password $PW). Close the window when done."
+    while [ -f "$W/qemu.pid" ] && kill -0 "$(cat "$W/qemu.pid")" 2>/dev/null; do sleep 2; done
+  fi
   stop_vm
   echo
   echo "screenshots: $W/desktop.png  $W/desktop-apps.png"
@@ -163,5 +193,5 @@ case "${1:-all}" in
   all)       phase_install; phase_bootstrap; phase_verify ;;
   bootstrap) phase_bootstrap; phase_verify ;;
   verify)    phase_verify ;;
-  *) die "usage: $0 [all|bootstrap|verify]" ;;
+  *) die "usage: $0 [all|bootstrap|verify|clean] [--window] [--clean]" ;;
 esac
