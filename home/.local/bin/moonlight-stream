@@ -26,10 +26,14 @@ if [ -n "${VPN_SERVICE:-}" ]; then
   [ "$rc" -eq 0 ] && touch "$MARK"
 fi
 
-# Native moonlight-qt (honors capturesyskeys / keyboard-grab; the Flatpak did not
-# and has been removed). Fall back to the Flatpak only if someone reinstalls it.
+# Native moonlight-qt. Desktop-optimized input by default: --absolute-mouse so the
+# pointer/keyboard are NOT captured (relative/game mouse mode grabs both and sends
+# every key to the host); system keys never captured; windowed so i3 manages it.
+# Override the whole flag set with MOONLIGHT_FLAGS in ~/.config/moonlight-stream.env.
+FLAGS="${MOONLIGHT_FLAGS:---absolute-mouse --capture-system-keys never --display-mode windowed}"
 if command -v moonlight >/dev/null 2>&1; then
-  moonlight stream "$HOST" "$APP"
+  # shellcheck disable=SC2086
+  moonlight stream $FLAGS "$HOST" "$APP"
 else
   flatpak run com.moonlight_stream.Moonlight stream "$HOST" "$APP"
 fi

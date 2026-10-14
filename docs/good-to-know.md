@@ -86,6 +86,9 @@ New machine: [usb-install.md](usb-install.md).
   personal launch scripts do). The VPN set in `~/.config/moonlight-stream.env` comes up with
   the first stream and goes down only when the **last** Moonlight window closes; a VPN you
   switched on yourself is never dropped.
+- **Streams start in desktop mode**: absolute mouse, system keys not captured, windowed, so
+  i3 shortcuts keep working on the laptop. For games (relative mouse, keys to the host) set
+  `MOONLIGHT_FLAGS=""` or your own flags in `~/.config/moonlight-stream.env`.
 - Wi-Fi power saving is off on purpose (it causes stutter). `mtr <host>` shows where lag comes from.
 
 ## When something breaks
