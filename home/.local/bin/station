@@ -26,7 +26,7 @@ station <command>          repo: $R
   secrets     re-encrypt SSH keys, VPN configs, Moonlight pairing (personal/secrets.tar.gpg)
   verify      check this machine matches the repo (packages, files, services, firewall)
   vm-test     full install + bootstrap + checks in a throwaway VM
-              [--window] watch it, [--clean] delete it afterwards, `vm-test clean` delete now
+              [--window] watch it, [--clean] delete it afterwards, "vm-test clean" deletes now
   status      git status + recent commits
   path        print the repo path (cd "\$(station path)")
   docs        read docs/good-to-know.md in the terminal
