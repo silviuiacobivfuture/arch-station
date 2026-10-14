@@ -7,7 +7,8 @@
 #
 # Options (any order):  --window  show the VM in a window (needs qemu-ui-gtk); at the end the
 #                                 installed desktop stays open until you close the window
-#                       --clean   run `clean` when the test ends, pass or fail
+#                       --clean   when the test ends, delete the VM and work files (logs are kept in
+#                                 <work dir>-logs; the ISO is deleted only after a passing run)
 #
 # 1. Boots the official Arch ISO (sha256-verified, cached in ./cache) with UEFI firmware.
 # 2. The ISO's own `script=` hook runs install/live-install.sh exactly as on the stick:
@@ -31,11 +32,21 @@ for a in "$@"; do
 done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 
-clean() {
+LOGS="$W-logs"   # survives --clean: logs and screenshots of the last run
+clean() {  # [exit-code]: after a failed run keep the ISO (logs are always saved first)
+  local rc="${1:-0}"
   [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true
-  [ -d "$W" ] && chmod -R u+w "$W" && rm -rf "$W"
-  rm -f "$CACHE"/archlinux-*.iso "$CACHE"/archlinux-*.iso.part "$CACHE"/arch-sha256sums.txt
-  echo "[vm-test] cleaned: $W and the cached Arch ISO"
+  if [ -d "$W" ]; then
+    rm -rf "$LOGS"; mkdir -p "$LOGS"
+    cp -f "$W"/*.log "$W"/*.png "$W"/*.ppm "$LOGS"/ 2>/dev/null || true
+    chmod -R u+w "$W" && rm -rf "$W"
+  fi
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$CACHE"/archlinux-*.iso "$CACHE"/archlinux-*.iso.part "$CACHE"/arch-sha256sums.txt
+    echo "[vm-test] cleaned: VM, work files and the cached Arch ISO. Logs kept in $LOGS"
+  else
+    echo "[vm-test] cleaned: VM and work files. Kept the ISO for the rerun; logs in $LOGS"
+  fi
 }
 if [ "${1:-}" = clean ]; then clean; exit 0; fi
 mkdir -p "$W" "$CACHE"
@@ -72,7 +83,7 @@ PY
     || cp "$W/shot.ppm" "${1%.png}.ppm"
 }
 stop_vm() { [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true; rm -f "$W/qemu.pid"; }
-trap 'stop_vm; [ -n "${HTTP_PID:-}" ] && kill "$HTTP_PID" 2>/dev/null || true; [ "$CLEAN" = 1 ] && clean' EXIT
+trap 'rc=$?; stop_vm; [ -n "${HTTP_PID:-}" ] && kill "$HTTP_PID" 2>/dev/null || true; [ "$CLEAN" = 1 ] && clean "$rc"' EXIT
 
 boot_disk() {
   local bg=(-daemonize); [ "$WINDOW" = 1 ] && bg=()   # a window needs QEMU attached to this X session
