@@ -19,6 +19,7 @@
 .config/autostart/picom.desktop
 .config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml
 .local/bin/brightness-osd
+.local/bin/backup-home
 .local/bin/display-menu
 .local/bin/getnf
 .local/bin/rofi-window-switch
@@ -38,3 +39,5 @@ Pictures/Wallpapers/series.py
 .config/toolbox-cheatsheet/sheet.txt
 .local/bin/station
 .local/bin/moonlight-stream
+.config/systemd/user/backup-home.service
+.config/systemd/user/backup-home.timer

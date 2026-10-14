@@ -1,0 +1,9 @@
+[Unit]
+Description=Snapshot ~ to the backup host (see ~/.local/bin/backup-home)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/backup-home
+Nice=10
+IOSchedulingClass=idle

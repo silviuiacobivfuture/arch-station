@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly check; backup-home runs once a day when the host is reachable
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

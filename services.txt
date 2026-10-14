@@ -12,3 +12,4 @@ pkgfile-update.timer
 fwupd-refresh.timer
 cups.socket
 libvirtd.socket
+user:backup-home.timer

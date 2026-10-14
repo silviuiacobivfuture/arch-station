@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# backup-home: snapshot ~ to another machine over SSH with rsync. Every snapshot is a plain,
+# browsable folder; unchanged files are hard links to the previous one, so they cost no space.
+#
+#   <BACKUP_DIR>/daily/2026-10-15     last 7 days
+#               /weekly/2026-W42      last 5 weeks   (first backup of each ISO week)
+#               /monthly/2026-10      last 12 months (first backup of each month)
+#               /latest -> daily/...
+#
+# Settings (personal, not in the repo): ~/.config/backup-home.env
+#   BACKUP_HOST=user@host     BACKUP_DIR=/absolute/path/on/host
+# Run by backup-home.timer (hourly; does real work once a day, skips quietly when the host is
+# unreachable, e.g. VPN down). `backup-home --now` forces a run; `backup-home --status` reports.
+set -euo pipefail
+CONF="$HOME/.config/backup-home.env"
+[ -f "$CONF" ] || { echo "backup-home: $CONF missing"; exit 1; }
+# shellcheck disable=SC1090
+. "$CONF"
+: "${BACKUP_HOST:?}" "${BACKUP_DIR:?}"
+KEEP_DAILY=7 KEEP_WEEKLY=5 KEEP_MONTHLY=12
+STAMP_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/backup-home.last"
+SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30)
+TODAY=$(date +%F) WEEK=$(date +%G-W%V) MONTH=$(date +%Y-%m)
+
+notify() { command -v notify-send >/dev/null && notify-send -a backup -u "$1" "Backup" "$2" || true; }
+
+if [ "${1:-}" = --status ]; then
+  echo "last success: $(cat "$STAMP_FILE" 2>/dev/null || echo never)"
+  "${SSH[@]}" "$BACKUP_HOST" "cd '$BACKUP_DIR' && ls daily weekly monthly && du -sh ." 2>/dev/null || echo "host unreachable"
+  exit 0
+fi
+
+# Once a day unless forced.
+[ "${1:-}" != --now ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$TODAY" ] && exit 0
+
+if ! "${SSH[@]}" "$BACKUP_HOST" true 2>/dev/null; then
+  last=$(cat "$STAMP_FILE" 2>/dev/null || echo 1970-01-01)
+  # Only complain once the last good backup is 3+ days old.
+  if [ $(( ($(date +%s) - $(date -d "$last" +%s)) / 86400 )) -ge 3 ]; then
+    notify normal "No backup since $last: $BACKUP_HOST unreachable (VPN down?)"
+  fi
+  exit 0
+fi
+
+"${SSH[@]}" "$BACKUP_HOST" "umask 077; mkdir -p '$BACKUP_DIR'/{daily,weekly,monthly} && chmod 700 '$BACKUP_DIR'"
+
+DEST="$BACKUP_DIR/daily/$TODAY"
+rsync -aHAX --delete --delete-excluded --numeric-ids --partial --info=stats1 \
+  --link-dest="$BACKUP_DIR/latest/" \
+  --exclude='/.cache/' --exclude='/.local/share/Trash/' --exclude='/.local/share/claude/' \
+  --exclude='/.rustup/' --exclude='/.cargo/registry/' --exclude='/.cargo/git/' --exclude='/.npm/' \
+  --exclude='/.var/app/*/cache/' --exclude='/.xsession-errors*' \
+  --exclude='/.config/BraveSoftware/*/*/Cache/' --exclude='/.config/BraveSoftware/*/*/Code Cache/' \
+  --exclude='/.config/BraveSoftware/*/*/GPUCache/' --exclude='/.config/BraveSoftware/*/*/Service Worker/CacheStorage/' \
+  --exclude='node_modules/' --exclude='.venv/' --exclude='__pycache__/' \
+  -e "${SSH[*]}" "$HOME/" "$BACKUP_HOST:$DEST/"
+
+# Promote + prune on the host. weekly/monthly are hard-link copies of today's snapshot.
+"${SSH[@]}" "$BACKUP_HOST" "set -e; cd '$BACKUP_DIR'
+  ln -sfn 'daily/$TODAY' latest
+  [ -e 'weekly/$WEEK' ]   || cp -al 'daily/$TODAY' 'weekly/$WEEK'
+  [ -e 'monthly/$MONTH' ] || cp -al 'daily/$TODAY' 'monthly/$MONTH'
+  prune() { ls -1 \"\$1\" | sort | head -n -\"\$2\" | while read -r d; do rm -rf \"\$1/\$d\"; done; }
+  prune daily $KEEP_DAILY; prune weekly $KEEP_WEEKLY; prune monthly $KEEP_MONTHLY"
+
+mkdir -p "$(dirname "$STAMP_FILE")"; echo "$TODAY" > "$STAMP_FILE"
+echo "backup-home: $DEST done"
