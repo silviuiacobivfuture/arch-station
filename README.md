@@ -7,6 +7,9 @@ The repo is **generic**: it holds no names, hosts, IPs, keys or VPN configs. Tho
 gitignored `personal/` overlay that travels on the USB stick next to the repo. See
 [personal.example/README.md](personal.example/README.md).
 
+**Docs:** [good to know](docs/good-to-know.md) · [toolbox cheat sheet](docs/cheatsheet.md) ·
+[install from USB](docs/usb-install.md). On the machine: `station` lists the repo commands.
+
 ## What you get
 
 - **i3** with a quiet night theme (Space Mono Nerd Font, muted greys + one teal accent),
@@ -55,7 +58,9 @@ home.list  home/      # dotfiles under ~ (list + contents)
 system.list  system/  # files under / (power, firewall, Wi-Fi)
 services.txt          # systemd units to enable ("user:" = --user)
 install/              # USB stick: make-stick.sh (wizard), prepare-stick.sh, live-install.sh, archinstall.json, test-stick-in-vm.sh
-tools/                # capture.sh, check-clean.sh, make-secrets.sh, hooks/pre-commit
+tools/                # capture.sh, check-clean.sh, make-secrets.sh, vm-test.sh, hooks/pre-commit
+docs/                 # good-to-know.md, cheatsheet.md (generated), usb-install.md
+.claude/commands/     # /make-stick for Claude Code; CLAUDE.md = rules for agents in this repo
 personal.example/     # template for the gitignored personal/ overlay
 ```
 
@@ -72,6 +77,11 @@ when your encrypted secrets are older than your keys / VPN / Moonlight pairing (
 them), lists USB sticks, then either **refreshes** an existing arch-station stick in seconds or
 does a **full build** (wipe, Ventoy, sha256-verified latest Arch ISO, optional Ubuntu ISO, repo +
 personal overlay), checks what landed on the stick and can boot it in a VM.
+
+Or let Claude Code drive it: run `claude` in the repo and type `/make-stick`. It does the
+checks, asks the decisions, and hands you the sudo commands to run.
+
+Full walkthrough including the target machine and troubleshooting: [docs/usb-install.md](docs/usb-install.md).
 
 Manual equivalent: `tools/make-secrets.sh`, then `sudo install/prepare-stick.sh /dev/sdX`
 (`REFRESH=1` to only update the repo on it), optionally `sudo install/test-stick-in-vm.sh /dev/sdX`.

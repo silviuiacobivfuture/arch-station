@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# station: one entry point to the arch-station repo, wherever it is cloned.
+# Repo location: $ARCH_STATION, else ~/.config/arch-station/repo (written by bootstrap.sh),
+# else ~/arch-station or ~/Documents/system.
+R="${ARCH_STATION:-$(cat "$HOME/.config/arch-station/repo" 2>/dev/null || true)}"
+for d in "$R" "$HOME/arch-station" "$HOME/Documents/system"; do
+  [ -n "$d" ] && [ -f "$d/bootstrap.sh" ] && { R="$d"; break; }
+done
+[ -f "$R/bootstrap.sh" ] || { echo "station: repo not found (set ARCH_STATION=/path/to/repo)"; exit 1; }
+
+case "${1:-help}" in
+  stick)     exec "$R/install/make-stick.sh" ;;
+  capture)   exec "$R/tools/capture.sh" ;;
+  bootstrap) shift; exec "$R/bootstrap.sh" "$@" ;;
+  secrets)   exec "$R/tools/make-secrets.sh" ;;
+  verify)    R="$R" exec bash "$R/tools/vm-verify.sh" ;;
+  vm-test)   shift; exec "$R/tools/vm-test.sh" "$@" ;;
+  status)    git -C "$R" status -sb; git -C "$R" log --oneline -5 ;;
+  path)      echo "$R" ;;
+  docs)      exec glow "$R/docs/good-to-know.md" ;;
+  *) cat <<USAGE
+station <command>          repo: $R
+  stick       wizard: build or refresh the USB install stick
+  capture     copy this machine's config into the repo (then: git diff, commit)
+  bootstrap   re-apply steps: station bootstrap dotfiles services ...
+  secrets     re-encrypt SSH keys, VPN configs, Moonlight pairing (personal/secrets.tar.gpg)
+  verify      check this machine matches the repo (packages, files, services, firewall)
+  vm-test     full install + bootstrap + checks in a throwaway VM
+  status      git status + recent commits
+  path        print the repo path (cd "\$(station path)")
+  docs        read docs/good-to-know.md in the terminal
+USAGE
+  ;;
+esac

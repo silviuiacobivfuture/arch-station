@@ -128,6 +128,7 @@ step_desktop() {
     mv "$HOME/.ssh/config.new" "$HOME/.ssh/config"; chmod 600 "$HOME/.ssh/config"
   fi
   git -C "$HERE" config core.hooksPath tools/hooks 2>/dev/null || true
+  mkdir -p "$HOME/.config/arch-station"; echo "$HERE" > "$HOME/.config/arch-station/repo"   # for `station`
   # Moonlight stream settings (resolution, fps, window mode); pairing comes from secrets
   python3 "$HERE/tools/moonlight-settings.py" apply "$HERE/config/moonlight.ini" "$MOONLIGHT_CONF"
   # rustup ships no toolchain; give it the stable one so cargo/rustc work
