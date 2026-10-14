@@ -1,0 +1,41 @@
+#!/bin/sh
+# Display layout menu (laptop panel + one external screen). Bound to F8 / Super+P.
+INT=eDP-1
+EXT=$(xrandr --query | awk -v lap="$INT" '$2 == "connected" && $1 != lap { print $1; exit }')
+
+if [ -z "$EXT" ]; then
+    xrandr --output "$INT" --auto --primary
+    notify-send -a osd -u low "Display" "No external screen connected"
+    exit 0
+fi
+
+# Turn off any other outputs left over from a previous screen
+OFF=""
+for o in $(xrandr --query | awk -v lap="$INT" -v ext="$EXT" \
+        '$2 ~ /connected/ && $1 != lap && $1 != ext { print $1 }'); do
+    OFF="$OFF --output $o --off"
+done
+
+choice=$(printf '%s\n' \
+    "Extend right" \
+    "Extend left" \
+    "Extend above" \
+    "Mirror" \
+    "External only" \
+    "Laptop only" \
+    "Arrange manually…" |
+    rofi -dmenu -i -p "Display ($EXT)")
+
+case "$choice" in
+    "Extend right")  xrandr $OFF --output "$INT" --auto --primary --output "$EXT" --auto --right-of "$INT" ;;
+    "Extend left")   xrandr $OFF --output "$INT" --auto --primary --output "$EXT" --auto --left-of "$INT" ;;
+    "Extend above")  xrandr $OFF --output "$INT" --auto --primary --output "$EXT" --auto --above "$INT" ;;
+    "Mirror")        xrandr $OFF --output "$INT" --auto --primary --output "$EXT" --auto --scale-from 1920x1080 --same-as "$INT" ;;
+    "External only") xrandr $OFF --output "$EXT" --auto --primary --output "$INT" --off ;;
+    "Laptop only")   xrandr $OFF --output "$INT" --auto --primary --output "$EXT" --off ;;
+    "Arrange manually…") exec arandr ;;
+    *) exit 0 ;;
+esac
+
+[ -x "$HOME/.fehbg" ] && "$HOME/.fehbg"
+notify-send -a osd -u low "Display" "$choice"

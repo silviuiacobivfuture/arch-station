@@ -98,6 +98,7 @@ powerprofilesctl set performance :: temporary boost
 sudo powertop :: what draws power, per device and process
 cat /sys/class/power_supply/BAT0/capacity :: battery percent
 brightness-osd up / down :: brightness with gauge (also the brightness keys)
+Super+p / Fn+F8 :: display menu: extend, mirror, external only, laptop only, arandr
 xset dpms force off :: turn the screen off now
 systemctl suspend :: sleep (lid close does this too)
 

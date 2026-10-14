@@ -19,6 +19,7 @@
 .config/autostart/picom.desktop
 .config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml
 .local/bin/brightness-osd
+.local/bin/display-menu
 .local/bin/getnf
 .local/bin/rofi-window-switch
 .local/bin/screenshot-region

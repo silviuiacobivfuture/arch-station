@@ -302,6 +302,9 @@ bindsym $mod+Shift+Tab exec --no-startup-id ~/.local/bin/rofi-window-switch Supe
 # Brightness keys
 bindsym XF86MonBrightnessUp   exec --no-startup-id ~/.local/bin/brightness-osd up
 bindsym XF86MonBrightnessDown exec --no-startup-id ~/.local/bin/brightness-osd down
+# Display layout menu: Fn+F8 sends Super+P (Win+P) on Dell; XF86Display on some firmware
+bindsym $mod+p       exec --no-startup-id ~/.local/bin/display-menu
+bindsym XF86Display  exec --no-startup-id ~/.local/bin/display-menu
 # Lock the screen before suspend (lid close); $mod+Escape locks manually
 exec --no-startup-id xss-lock --transfer-sleep-lock -- i3lock --nofork -c 1d1f21
 bindsym $mod+Escape exec --no-startup-id loginctl lock-session
