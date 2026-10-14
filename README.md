@@ -4,11 +4,28 @@ Arch Linux + i3 workstation, as code. One repo rebuilds the whole station (packa
 dotfiles, system tuning, services) on a fresh machine, from a bootable USB stick.
 
 The repo is **generic**: it holds no names, hosts, IPs, keys or VPN configs. Those live in a
-gitignored `personal/` overlay that travels on the USB stick next to the repo. See
-[personal.example/README.md](personal.example/README.md).
+gitignored `personal/` overlay that travels on the USB stick next to the repo
+(see [Personal overlay and secrets](#personal-overlay-and-secrets)).
 
 **Docs:** [good to know](docs/good-to-know.md) · [toolbox cheat sheet](docs/cheatsheet.md) ·
-[install from USB](docs/usb-install.md). On the machine: `station` lists the repo commands.
+[install from USB](docs/usb-install.md) · [Moonlight tuning](docs/moonlight-tuning.md).
+On the machine, `station` lists the repo commands.
+
+**Contents:** [Quick start](#quick-start) · [What you get](#what-you-get) · [Keys](#keys) ·
+[The `station` command](#the-station-command) · [Desktop commands](#desktop-commands) ·
+[Shell shortcuts](#shell-shortcuts) · [Repo scripts](#repo-scripts) ·
+[Workflows](#workflows) · [Layout](#layout) · [Rules](#rules) · [Notes](#notes)
+
+## Quick start
+
+| I want to… | Do this |
+|---|---|
+| Rebuild a machine from scratch | `station stick` on this machine, then boot the stick on the new one ([details](#build-a-new-machine-from-usb)) |
+| Turn an existing Arch install into the station | clone the repo, run `./bootstrap.sh` ([details](#on-an-existing-arch-install)) |
+| Save a config change I made on this machine | `station capture`, `git diff`, commit ([details](#keep-the-repo-in-sync-with-the-machine)) |
+| Check this machine matches the repo | `station verify` |
+| Test the whole install without a spare laptop | `station vm-test` ([details](#test-without-touching-real-hardware)) |
+| Find a command I forgot | `Ctrl+Shift+Alt+L`, or `tb <words>` in a terminal |
 
 ## What you get
 
@@ -16,120 +33,301 @@ gitignored `personal/` overlay that travels on the USB stick next to the repo. S
   py3status bar, picom, rofi launcher, dunst notifications, aurora contour wallpaper.
 - **Laptop power tuning**: power-saver profile on battery / balanced on AC (udev),
   PCIe ASPM `powersupersave`, screen blank after 5 min / off after 10, brightness gauge.
-- **Security & maintenance**: nftables firewall (inbound closed except replies, tailnet,
-  mDNS, DHCP), `linux-lts` fallback kernel, weekly pacman cache cleanup, `arch-audit`.
+- **Input**: touchpad tap-to-click + natural scrolling (libinput), display layout menu for
+  external screens.
+- **Security & maintenance**: LUKS full-disk encryption on fresh installs, nftables firewall
+  (inbound closed except replies, tailnet, mDNS, DHCP), `linux-lts` fallback kernel, weekly
+  pacman cache cleanup, `arch-audit`, firmware updates (fwupd).
+- **Backups**: daily rsync snapshots of `~` to a machine of your choice, browsable folders,
+  7 daily / 5 weekly / 12 monthly kept (`backup-home`).
 - **Tools**: paru, fzf (Ctrl+R / Ctrl+T), zoxide (`z`), eza, bat, ripgrep, fd, git-delta,
   tmux, btop, tldr, plocate, restic, starship prompt, ssh-agent (keys added on first use).
-- **Desktop helpers**: gammastep night light, udiskie USB auto-mount, autotiling,
-  drop-down terminal, CopyQ clipboard history, flameshot + region screenshot to clipboard.
+- **Desktop helpers**: gammastep night light, udiskie USB auto-mount, drop-down terminal,
+  CopyQ clipboard history, flameshot + region screenshot to clipboard.
 - **Toolbox** (`packages/pacman.txt`, grouped): network diagnostics (dig, mtr, nmap, tcpdump,
-  iperf3), hardware info, firmware updates (fwupd), dev toolchains (go, rustup, clang, pnpm),
-  linters, Kubernetes/cloud/IaC CLIs, podman + virt-manager, media and office apps, printing,
+  iperf3), hardware info, dev toolchains (go, rustup, clang, pnpm), linters,
+  Kubernetes/cloud/IaC CLIs, podman + virt-manager, media and office apps, printing,
   password managers, Arch helpers (pkgfile command-not-found, rebuild-detector, downgrade,
   offline wiki `wiki-search`, timeshift).
-- **Streaming client**: native Moonlight (`moonlight-qt`: keyboard grab works) with Intel VAAPI hardware decoding, Wi-Fi
-  power-save off to avoid stutter.
+- **Streaming client**: native Moonlight (`moonlight-qt`, keyboard grab works) with Intel
+  VAAPI hardware decoding, frame pacing on, Wi-Fi power-save off to avoid stutter.
+
+## Keys
 
 | Key | Action |
 |---|---|
 | `Super+Enter` / `Super+d` | terminal / app launcher |
 | `` Super+` `` | drop-down terminal |
+| `Super+Tab` | window switcher (hold Super, tap Tab, release) |
+| `Super+p` / `Fn+F8` | display menu: extend, mirror, external only, laptop only, arandr |
 | `Super+n` | night light on/off |
 | `Super+Escape` | lock screen |
-| `Super+Tab` | window switcher |
+| `Super+Shift+Escape` | power menu (lock, suspend, log out, reboot, shut down) |
 | `Super+Shift+s` / `Print` | region screenshot to clipboard / flameshot |
-| `Ctrl+Shift+x` | pass all keys through to a Moonlight stream |
-| `Ctrl+Shift+L` | i3 keybinding cheat sheet |
-| `Ctrl+Shift+Alt+L` | toolbox cheat sheet: 160+ commands for the shell, Arch, system, network, dev, cloud, media, Moonlight (Enter copies; `tb` in a terminal) |
-| brightness keys | brightness with on-screen gauge (never below 5%) |
 | `Super+c` / `Super+.` | calculator / emoji picker (rofi) |
 | `Ctrl+Super+v` | clipboard history (CopyQ) |
 | `Super+,` / `Super+Shift+,` | show last notification again / dismiss all |
-| `Super+Shift+Escape` | power menu (lock, suspend, log out, reboot, shut down) |
 | `Super+Ctrl+x` | click a window to kill it |
+| `Ctrl+Shift+x` | pass all keys through to a Moonlight stream (same keys to leave) |
+| `Ctrl+Shift+L` | i3 keybinding cheat sheet |
+| `Ctrl+Shift+Alt+L` | toolbox cheat sheet: 200+ commands (Enter copies; `tb` in a terminal) |
+| brightness keys | brightness with on-screen gauge (never below 5%) |
 | media keys | play/pause, next, previous (playerctl) |
 
-## Layout
+Private bindings (hosts, VPN toggles) live in `~/.config/i3/config.d/*.conf`, from the
+personal overlay.
 
-```
-bootstrap.sh          # fresh archinstall i3 system -> the station (steps, re-runnable)
-packages/             # pacman.txt, aur.txt, flatpak.txt
-home.list  home/      # dotfiles under ~ (list + contents)
-system.list  system/  # files under / (power, firewall, Wi-Fi)
-services.txt          # systemd units to enable ("user:" = --user)
-install/              # USB stick: make-stick.sh (wizard), prepare-stick.sh, live-install.sh, archinstall.json, test-stick-in-vm.sh
-tools/                # capture.sh, check-clean.sh, make-secrets.sh, vm-test.sh, hooks/pre-commit
-docs/                 # good-to-know.md, cheatsheet.md (generated), usb-install.md
-.claude/commands/     # /make-stick for Claude Code; CLAUDE.md = rules for agents in this repo
-personal.example/     # template for the gitignored personal/ overlay
-```
+## The `station` command
 
-## Build a new machine from USB
+`station` is the entry point to the repo from anywhere. It finds the repo through
+`$ARCH_STATION`, `~/.config/arch-station/repo` (written by bootstrap), `~/arch-station` or
+`~/Documents/system`.
 
-Plug in a stick and run the wizard (as your user):
+| Command | What it does |
+|---|---|
+| `station` | list the commands and the repo path |
+| `station stick` | wizard: build a new USB install stick, or refresh the repo on an existing one |
+| `station capture` | copy this machine's config into the repo (then `git diff` and commit) |
+| `station bootstrap [step…]` | run bootstrap: everything, or only the named steps (see [steps](#bootstrap-steps)) |
+| `station secrets` | re-encrypt SSH keys, VPN configs and Moonlight pairing into `personal/secrets.tar.gpg` |
+| `station verify` | check this machine matches the repo: packages, files, services, firewall (PASS/FAIL) |
+| `station vm-test [verify]` | full install + bootstrap + checks in a throwaway VM (`verify`: only re-run the checks) |
+| `station status` | `git status` and the last 5 commits |
+| `station path` | print the repo path, e.g. `cd "$(station path)"` |
+| `station docs` | read `docs/good-to-know.md` in the terminal |
 
-```bash
-install/make-stick.sh
-```
+## Desktop commands
 
-It checks the tools, offers to capture this machine's config and pull/commit the repo, warns
-when your encrypted secrets are older than your keys / VPN / Moonlight pairing (and rebuilds
-them), lists USB sticks, then either **refreshes** an existing arch-station stick in seconds or
-does a **full build** (wipe, Ventoy, sha256-verified latest Arch ISO, optional Ubuntu ISO, repo +
-personal overlay), checks what landed on the stick and can boot it in a VM.
+Installed to `~/.local/bin` by the `dotfiles` step. Most are bound to keys; all can be run
+from a terminal.
 
-Or let Claude Code drive it: run `claude` in the repo and type `/make-stick`. It does the
-checks, asks the decisions, and hands you the sudo commands to run.
+| Command | Usage |
+|---|---|
+| `backup-home` | `backup-home status`: last run, snapshot list, size. `backup-home now`: back up now. No argument: the timer's once-a-day run. Setup: [Backups](#backups) |
+| `display-menu` | rofi menu for one external screen (`Super+p`). With nothing plugged in it only resets the laptop panel |
+| `brightness-osd up\|down` | ±10% screen brightness with an on-screen gauge (the brightness keys) |
+| `moonlight-stream <host> [app]` | start a Moonlight stream (app defaults to `Desktop`), bringing a VPN up first if configured. See [Moonlight](#moonlight) |
+| `rofi-power` | power menu (`Super+Shift+Escape`) |
+| `rofi-window-switch <mod>` | Alt-Tab style switcher (`Super+Tab`) |
+| `screenshot-region` | freeze the screen, pick a region (mouse, or arrows + Ctrl), PNG to clipboard (`Super+Shift+s`) |
+| `i3-cheatsheet` | i3 key reference window (`Ctrl+Shift+L`) |
+| `toolbox-cheatsheet` | searchable command reference (`Ctrl+Shift+Alt+L`); `--dump` prints it |
+| `getnf` | install more Nerd Fonts interactively |
 
-Full walkthrough including the target machine and troubleshooting: [docs/usb-install.md](docs/usb-install.md).
+## Shell shortcuts
 
-Manual equivalent: `tools/make-secrets.sh`, then `sudo install/prepare-stick.sh /dev/sdX`
-(`REFRESH=1` to only update the repo on it), optionally `sudo install/test-stick-in-vm.sh /dev/sdX`.
+From `~/.bashrc` (private ones go in `~/.bashrc.local`).
 
-On the target machine (Secure Boot off, boot the stick in UEFI mode, pick the Arch ISO):
+| Shortcut | What it does |
+|---|---|
+| `update` | show unread Arch news, then ask before upgrading repo + AUR packages (paru) |
+| `cves` | installed packages with known vulnerabilities that have a fix available |
+| `tb [words]` | fuzzy-search the toolbox cheat sheet; Enter copies the command |
+| `cmd \| cpb` / `cpb` | copy a command's output to the clipboard / print the clipboard |
+| `del <file>` | move to the trash instead of deleting (`trash-list`, `trash-restore`) |
+| `killp <port>` | kill whatever is listening on a TCP port |
+| `rmd <file.md>` | read a Markdown file in the terminal |
+| `z <dir>` | jump to a directory you have visited (zoxide) |
+| `Ctrl+R` / `Ctrl+T` | fuzzy history search / fuzzy file picker (fzf) |
 
-```bash
-iwctl                                     # Wi-Fi: station wlan0 connect <SSID>
-mkdir -p /root/usb && mount -o ro /dev/disk/by-label/ARCHSTATION /root/usb
-bash /root/usb/arch-station/install/live-install.sh
-```
+## Repo scripts
 
-It asks for a hostname and password, then opens archinstall pre-filled. Pick the disk
-(best-effort layout, ext4) and Install. Reboot into i3, then:
+Run from the repo root. Each script also explains itself in its header comment.
 
-```bash
-nmtui                          # Wi-Fi
-~/arch-station/bootstrap.sh    # ~10-20 min; asks for the secrets passphrase if present
-```
+| Script | Usage |
+|---|---|
+| `bootstrap.sh [step…]` | turn a fresh i3 install into the station; re-runnable. Env: `TS_AUTHKEY=…` joins the tailnet without the browser step, `SECRETS_PASSFILE=…` for unattended runs |
+| `tools/capture.sh` | copy every file in `home.list`, `system.list` and the personal lists from the machine into the repo; exports Moonlight settings, regenerates the cheat sheet, runs `check-clean.sh` |
+| `tools/check-clean.sh [--staged]` | fail if anything git would commit contains keys, tokens, passwords, IPs, emails or words from `personal/denylist.txt` (the pre-commit hook runs `--staged`) |
+| `tools/make-secrets.sh` | build `personal/secrets.tar.gpg` (AES256, passphrase only) from SSH keys, VPN configs and Moonlight pairing. Needs a real terminal and sudo |
+| `tools/vm-verify.sh` | the checks behind `station verify`; exit code = number of failures |
+| `tools/vm-test.sh [all\|bootstrap\|verify]` | the VM test behind `station vm-test` |
+| `tools/vpn-split-tunnel.sh <conf> <cidr…>` | make an OpenVPN client config route only those networks through the tunnel (used by bootstrap's `vpn` step) |
+| `tools/moonlight-settings.py export\|apply` | copy Moonlight stream settings between `Moonlight.conf` and `config/moonlight.ini`, without pairing data |
+| `tools/render-cheatsheet.py` | regenerate `docs/cheatsheet.md` from the toolbox sheet |
+| `install/make-stick.sh` | the USB wizard behind `station stick` |
+| `sudo install/prepare-stick.sh /dev/sdX` | non-interactive stick build: Ventoy + Arch ISO (+ Ubuntu ISO) + repo. `REFRESH=1` only re-copies the repo |
+| `sudo install/test-stick-in-vm.sh /dev/sdX` | boot the real stick in a VM window (read-only) before using it on hardware |
+| `install/live-install.sh` | run on the Arch live ISO: pre-filled archinstall with disk choice and LUKS |
+| `install/disk-layout.py <disk> luks\|plain` | print archinstall's disk layout for one disk (used by the two above) |
 
-Log out and back in once. Single steps can be re-run:
-`./bootstrap.sh dotfiles`, `./bootstrap.sh services`, ... Steps:
-`packages aur flatpak dotfiles system services desktop personal secrets vpn tailnet finish`.
+## Workflows
 
-## On an existing Arch install
+### Build a new machine from USB
+
+1. **Make the stick** on this machine (as your user):
+   ```bash
+   station stick
+   ```
+   The wizard checks tools, offers to capture and commit this machine's config, rebuilds the
+   encrypted secrets if they are older than your keys / VPN / Moonlight pairing, lists USB
+   sticks (internal disks are never offered), then either **refreshes** an existing stick in
+   seconds or does a **full build** (wipe, Ventoy, sha256-verified Arch ISO, optional Ubuntu
+   ISO, repo + personal overlay). It can boot the finished stick in a VM.
+   Or run `claude` in the repo and type `/make-stick`.
+2. **On the target machine** (F2: Secure Boot off, UEFI mode; F12: boot the stick, pick the Arch ISO):
+   ```bash
+   iwctl                                     # Wi-Fi: station wlan0 connect <SSID>
+   mkdir -p /root/usb && mount -o ro /dev/disk/by-label/ARCHSTATION /root/usb
+   bash /root/usb/arch-station/install/live-install.sh
+   ```
+   It asks for a hostname, a password (user `dev`, root gets the same), the **disk** (type its
+   name to confirm the wipe) and a **disk encryption passphrase** (asked at every boot; lose it
+   and the data is gone). archinstall opens fully pre-filled: choose *Install*. The script then
+   checks the disk really is encrypted.
+3. **First login** (i3 session), `Super+Enter`:
+   ```bash
+   nmtui                          # Wi-Fi
+   ~/arch-station/bootstrap.sh    # 20-30 min; asks for sudo and the secrets passphrase
+   ```
+   Log out and back in once, then `station verify`.
+
+Full walkthrough and troubleshooting: [docs/usb-install.md](docs/usb-install.md).
+
+### Bootstrap steps
+
+`bootstrap.sh` runs these in order; each can be re-run alone (`station bootstrap dotfiles`).
+
+| Step | What it does |
+|---|---|
+| `packages` | full upgrade + `packages/pacman.txt` |
+| `aur` | `packages/aur.txt` (built with makepkg; installs paru) |
+| `flatpak` | `packages/flatpak.txt` |
+| `dotfiles` | `home/` → `~` (files in `home.list`) |
+| `system` | `system/` → `/` (files in `system.list`: power, firewall, Wi-Fi, touchpad) |
+| `services` | enable units in `services.txt` (`user:` prefix = `systemctl --user`) |
+| `desktop` | dark mode, fonts, terminal settings, SSH agent |
+| `personal` | `personal/home` → `~`, `personal/system` → `/` |
+| `secrets` | decrypt `personal/secrets.tar.gpg` (asks for its passphrase) |
+| `vpn` | split-tunnel VPN configs (networks from `personal/config.env`) |
+| `tailnet` | join the tailnet if `TAILNET_LOGIN_SERVER` is set |
+| `finish` | summary |
+
+Files that would be overwritten and differ are saved to
+`~/.local/state/arch-station/backup-<time>/` first.
+
+### On an existing Arch install
 
 ```bash
 gh repo clone ivfuture/arch-station ~/arch-station
 ~/arch-station/bootstrap.sh
 ```
 
-Files that would be overwritten and differ are saved to
-`~/.local/state/arch-station/backup-<time>/` first.
+### Keep the repo in sync with the machine
 
-## Keeping the repo in sync with the machine
+The machine is the source of truth; the repo mirrors it.
 
 ```bash
-tools/capture.sh        # copy current config (home.list, system.list, personal lists) into the repo
-git diff                # review
-git commit -am "..."    # pre-commit hook runs tools/check-clean.sh
+station capture         # copy current config into the repo
+git -C "$(station path)" diff
+git -C "$(station path)" commit -am "…"   # pre-commit hook runs tools/check-clean.sh
+git -C "$(station path)" push
 ```
 
-New config file? Add its path to `home.list` / `system.list` (or `personal/home.list` if it
-is about you), then capture.
+- **New config file?** Add its path to `home.list` / `system.list`, or to
+  `personal/home.list` if it is about you, then capture.
+- **New package?** Add it to `packages/pacman.txt` (one per line), `aur.txt` or `flatpak.txt`.
+- **New service?** Add it to `services.txt`.
+- Enable the commit hook once per clone: `git config core.hooksPath tools/hooks` (bootstrap does it).
 
-`tools/check-clean.sh` blocks commits containing private keys, tokens, password
-assignments, IP addresses, email addresses, or any word in `personal/denylist.txt`.
-Enable the hook once per clone: `git config core.hooksPath tools/hooks` (bootstrap does it).
+### Test without touching real hardware
+
+| Command | What it tests | Time |
+|---|---|---|
+| `station verify` | this machine against the repo | seconds |
+| `station vm-test` | the whole path in a VM: Arch ISO → `live-install.sh` → `bootstrap.sh` → checks → desktop screenshots | 40-90 min, ~4 GB download |
+| `station vm-test verify` | re-run only the checks against the last VM | minutes |
+| `sudo install/test-stick-in-vm.sh /dev/sdX` | the real stick, booted in a VM window | as long as you click |
+
+`vm-test` needs `qemu-base`, `edk2-ovmf` and KVM, no root. It uses a synthetic personal
+overlay with dummy secrets, so no real keys or hosts enter the VM, and it installs without
+disk encryption (nobody is at the console to type a passphrase). Work files live in
+`~/.cache/arch-station-vmtest` (delete it afterwards to reclaim the space); ISOs are cached in
+`cache/`. The VM has no window; once installed, `ssh -p 2299 -i ~/.cache/arch-station-vmtest/id_test dev@127.0.0.1`
+gets a shell in it.
+
+### Personal overlay and secrets
+
+Everything about *you* lives in `personal/` (gitignored), copied from `personal.example/`:
+
+```
+personal/
+├── config.env       # TAILNET_LOGIN_SERVER=…, VPN_SPLIT_ROUTES="name=10.20.0.0/16,…"   # check-clean:ok
+├── denylist.txt     # words check-clean.sh must never find in commits (names, hosts, IPs)
+├── home.list home/  # personal files under ~ (private i3 bindings, .bashrc.local, .ssh/config, *.env)
+├── system.list system/
+└── secrets.tar.gpg  # SSH keys, VPN configs, Moonlight pairing (station secrets)
+```
+
+The stick carries `personal/`, so a stick-built machine ends up identical to the original
+while git only ever sees the generic part. Details: [personal.example/README.md](personal.example/README.md).
+
+### Backups
+
+`backup-home` snapshots `~` over SSH with rsync (caches, the rustup toolchain, `node_modules`
+and the like excluded):
+
+```
+<BACKUP_DIR>/daily/2026-10-15   last 7 days
+            /weekly/2026-W42    last 5 weeks
+            /monthly/2026-10    last 12 months
+            /latest → daily/…
+```
+
+Every snapshot is a plain folder; unchanged files are hard links, so they cost no extra space.
+Restore by copying files back with `rsync` or `scp`.
+
+**Setup** (once per machine; the file is personal, so the stick brings it along):
+
+```bash
+printf 'BACKUP_HOST=user@host\nBACKUP_DIR=/path/on/host\n' > ~/.config/backup-home.env
+backup-home now                 # first run; SSH key login to the host must work unattended
+```
+
+`backup-home.timer` (enabled by bootstrap) checks hourly and backs up once a day. While the
+host is unreachable (VPN down) it skips quietly; after 3 days without a backup it notifies.
+Snapshots are not encrypted: pick a host where only you are root.
+
+### Moonlight
+
+- `moonlight-stream <host> [app]` starts a stream. With `~/.config/moonlight-stream.env`
+  (personal) setting `VPN_SERVICE=` (and optionally `VPN_ENSURE=`), it brings the VPN up
+  first and drops it again when the last stream closes, unless you had started it yourself.
+  `MOONLIGHT_FLAGS=` there overrides the default flags (`--absolute-mouse
+  --capture-system-keys never --display-mode windowed`).
+- Stream settings (resolution, FPS, bitrate, frame pacing…) are captured into
+  `config/moonlight.ini` and applied by bootstrap; pairing data never leaves the machine
+  except inside the encrypted secrets.
+- Tuning guide: [docs/moonlight-tuning.md](docs/moonlight-tuning.md).
+
+## Layout
+
+```
+bootstrap.sh          # fresh archinstall i3 system -> the station (steps, re-runnable)
+packages/             # pacman.txt, aur.txt, flatpak.txt (one package per line)
+home.list  home/      # dotfiles under ~ (list + contents)
+system.list  system/  # files under / (power, firewall, Wi-Fi, touchpad)
+services.txt          # systemd units to enable ("user:" = --user)
+config/               # moonlight.ini (stream settings, no pairing)
+install/              # USB stick + installer: make-stick.sh, prepare-stick.sh, live-install.sh,
+                      # disk-layout.py, archinstall.json, test-stick-in-vm.sh
+tools/                # capture, check-clean, make-secrets, vm-test, vm-verify, vpn-split-tunnel,
+                      # moonlight-settings, render-cheatsheet, hooks/pre-commit
+docs/                 # good-to-know.md, cheatsheet.md (generated), usb-install.md, moonlight-tuning.md
+.claude/commands/     # /make-stick for Claude Code; CLAUDE.md = rules for agents in this repo
+personal.example/     # template for the gitignored personal/ overlay
+cache/                # downloaded ISOs (gitignored)
+```
+
+## Rules
+
+- **Nothing personal is committed.** `tools/check-clean.sh` (pre-commit hook) blocks private
+  keys, tokens, password assignments, IP addresses, email addresses and every word in
+  `personal/denylist.txt`. Fix the content rather than bypassing the hook; a genuinely
+  harmless line can carry the marker `check-clean:ok` (it does not cover denylist words).
+- **Change the machine first, then capture.** Don't hand-edit files under `home/` or `system/`.
+- **The toolbox cheat sheet** is edited in `~/.config/toolbox-cheatsheet/sheet.txt`;
+  `docs/cheatsheet.md` is generated from it.
 
 ## Notes
 
