@@ -9,6 +9,7 @@
 # saved under ~/.local/state/arch-station/backup-<time>/, services are enable --now.
 #
 # Generic layer: packages/, home/ (home.list), system/ (system.list), services.txt.
+# VPNs are split-tunnelled by default (step vpn, networks from personal/config.env).
 # Personal layer (optional, never committed): personal/, see personal.example/README.md.
 #
 # Env knobs:
@@ -18,7 +19,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PERSONAL="$HERE/personal"
-STEPS=(packages aur flatpak dotfiles system services desktop personal secrets tailnet finish)
+STEPS=(packages aur flatpak dotfiles system services desktop personal secrets vpn tailnet finish)
 BACKUP="$HOME/.local/state/arch-station/backup-$(date +%Y%m%d-%H%M%S)"
 MOONLIGHT_CONF="$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf"   # native moonlight-qt
 
@@ -213,6 +214,30 @@ step_secrets() {
       sed -i -E 's@^(\s*(up|down)\s+/etc/openvpn/update-resolv-conf)@# \1  # (disabled: Ubuntu-only)@' {} +
   fi
   rm -rf "$stage"; SECRETS_STAGE=""
+}
+
+step_vpn() {
+  # Split tunnel by default: only the networks listed per VPN go through it, everything else
+  # (browser included) uses the normal connection. personal/config.env:
+  #   VPN_SPLIT_ROUTES="<name>=<cidr>[,<cidr>...] [<name2>=...]"   (<name> = /etc/openvpn/client/<name>.conf)
+  local spec name nets conf
+  if ! sudo test -d /etc/openvpn/client || [ -z "$(sudo find /etc/openvpn/client -maxdepth 1 -name '*.conf' 2>/dev/null)" ]; then
+    return 0   # no OpenVPN client configs on this machine
+  fi
+  if [ -z "${VPN_SPLIT_ROUTES:-}" ]; then
+    warn "VPN_SPLIT_ROUTES not set in personal/config.env: OpenVPN configs keep whatever routing they had (often ALL traffic)"
+    return 0
+  fi
+  log "vpn: split tunnel ($VPN_SPLIT_ROUTES)"
+  for spec in $VPN_SPLIT_ROUTES; do
+    name="${spec%%=*}"; nets="${spec#*=}"; conf="/etc/openvpn/client/$name.conf"
+    if ! sudo test -f "$conf"; then warn "no $conf, skipped"; continue; fi
+    # shellcheck disable=SC2086
+    sudo "$HERE/tools/vpn-split-tunnel.sh" "$conf" ${nets//,/ }
+    if systemctl is-active --quiet "openvpn-client@$name.service"; then
+      sudo systemctl restart "openvpn-client@$name.service"
+    fi
+  done
 }
 
 step_tailnet() {

@@ -55,6 +55,13 @@ if [ -d "$R/personal" ]; then
   [ -f "$R/personal/secrets.tar.gpg" ] && check "secrets: ssh key restored with mode 600" bash -c '[ -n "$(find ~/.ssh -maxdepth 1 -name "id_*" ! -name "*.pub" -perm 600)" ]'
 fi
 
+# VPN split tunnel (when the overlay configures one)
+if [ -f "$R/personal/config.env" ] && grep -q '^VPN_SPLIT_ROUTES=' "$R/personal/config.env"; then
+  for spec in $(. "$R/personal/config.env"; echo "$VPN_SPLIT_ROUTES"); do
+    check "vpn ${spec%%=*}: split tunnel (no redirect-gateway)" bash -c "sudo grep -q '^pull-filter ignore \"redirect-gateway\"' /etc/openvpn/client/${spec%%=*}.conf && ! sudo grep -qE '^\s*redirect-(gateway|private)' /etc/openvpn/client/${spec%%=*}.conf"
+  done
+fi
+
 # repo hygiene
 check "repo check-clean passes" bash -c "cd $R && tools/check-clean.sh"
 

@@ -104,7 +104,7 @@ nmtui                          # Wi-Fi
 
 Log out and back in once. Single steps can be re-run:
 `./bootstrap.sh dotfiles`, `./bootstrap.sh services`, ... Steps:
-`packages aur flatpak dotfiles system services desktop personal secrets tailnet finish`.
+`packages aur flatpak dotfiles system services desktop personal secrets vpn tailnet finish`.
 
 ## On an existing Arch install
 

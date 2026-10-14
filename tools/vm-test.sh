@@ -77,8 +77,11 @@ phase_install() {
   echo "# vm-test personal bindings" > "$P/home/.config/i3/config.d/personal.conf"
   echo "# TAILNET_LOGIN_SERVER unset: tailnet step must skip" > "$P/config.env"
   echo "dummy-key-material" > "$P/stage/home/dev/.ssh/id_vmtest"
+  mkdir -p "$P/stage/etc/openvpn/client"
+  printf 'client\ndev tun\nremote vpn.invalid 1194\nredirect-gateway def1\n' > "$P/stage/etc/openvpn/client/vmtest.conf"
+  echo 'VPN_SPLIT_ROUTES="vmtest=10.99.0.0/16"   # check-clean:ok' >> "$P/config.env"
   echo "$PW" > "$W/passfile"
-  tar -C "$P/stage" -cf - home | gpg --batch --yes --pinentry-mode loopback --passphrase-file "$W/passfile" \
+  tar -C "$P/stage" -cf - home etc | gpg --batch --yes --pinentry-mode loopback --passphrase-file "$W/passfile" \
       --symmetric --cipher-algo AES256 -o "$P/secrets.tar.gpg"
   rm -rf "$P/stage"
   [ -f "$W/id_test" ] || ssh-keygen -q -t ed25519 -N '' -f "$W/id_test"

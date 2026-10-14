@@ -50,6 +50,11 @@ New machine: [usb-install.md](usb-install.md).
   `systemctl status nftables` says *inactive* even when working: it loads rules and exits.
   To run an SSH server, uncomment the port 22 line in `/etc/nftables.conf`
   (and in the repo: `system/etc/nftables.conf`).
+- **VPNs are split-tunnelled**: only the networks listed in `VPN_SPLIT_ROUTES`
+  (`personal/config.env`, e.g. `work=10.20.0.0/16`) go through the VPN; the browser and <!-- check-clean:ok -->
+  everything else use the normal connection. Applied on install (bootstrap step `vpn`);
+  re-apply after changing the list: `station bootstrap vpn`. Check:
+  `ip route get <internal-ip>` should say `tun0`, `ip route get archlinux.org`'s address should not.
 - **SSH keys** load into the agent on first use; passphrase asked once per session.
 - **Docker is off** by default (no daemon, no open bridge): `sudo systemctl start docker`.
   Rootless alternative that needs nothing running: `podman`.
