@@ -10,7 +10,7 @@
 # Settings (personal, not in the repo): ~/.config/backup-home.env
 #   BACKUP_HOST=user@host     BACKUP_DIR=/absolute/path/on/host
 # Run by backup-home.timer (hourly; does real work once a day, skips quietly when the host is
-# unreachable, e.g. VPN down). `backup-home --now` forces a run; `backup-home --status` reports.
+# unreachable, e.g. VPN down). `backup-home now` forces a run; `backup-home status` reports (dashes optional).
 set -euo pipefail
 CONF="$HOME/.config/backup-home.env"
 [ -f "$CONF" ] || { echo "backup-home: $CONF missing"; exit 1; }
@@ -24,14 +24,23 @@ TODAY=$(date +%F) WEEK=$(date +%G-W%V) MONTH=$(date +%Y-%m)
 
 notify() { command -v notify-send >/dev/null && notify-send -a backup -u "$1" "Backup" "$2" || true; }
 
-if [ "${1:-}" = --status ]; then
-  echo "last success: $(cat "$STAMP_FILE" 2>/dev/null || echo never)"
-  "${SSH[@]}" "$BACKUP_HOST" "cd '$BACKUP_DIR' && ls daily weekly monthly && du -sh ." 2>/dev/null || echo "host unreachable"
+MODE="${1:-auto}"; MODE="${MODE#--}"   # status / now / auto; dashes optional
+case "$MODE" in
+  auto|now|status) ;;
+  *) echo "usage: backup-home [status|now]   (no argument: the timer's once-a-day run)"; exit 2 ;;
+esac
+
+if [ "$MODE" = status ]; then
+  echo "last success: $(cat "$STAMP_FILE" 2>/dev/null || echo never)   host: $BACKUP_HOST:$BACKUP_DIR"
+  "${SSH[@]}" "$BACKUP_HOST" "cd '$BACKUP_DIR' && for t in daily weekly monthly; do printf '%-8s %s\n' \"\$t:\" \"\$(ls \$t | tr '\n' ' ')\"; done && du -sh . | cut -f1 | sed 's/^/total:   /'" 2>/dev/null || echo "host unreachable (VPN down?)"
   exit 0
 fi
 
 # Once a day unless forced.
-[ "${1:-}" != --now ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$TODAY" ] && exit 0
+if [ "$MODE" = auto ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$TODAY" ]; then
+  [ -t 1 ] && echo "Already backed up today. 'backup-home now' forces another run, 'backup-home status' shows snapshots."
+  exit 0
+fi
 
 if ! "${SSH[@]}" "$BACKUP_HOST" true 2>/dev/null; then
   last=$(cat "$STAMP_FILE" 2>/dev/null || echo 1970-01-01)
