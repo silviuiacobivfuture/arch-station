@@ -32,7 +32,8 @@ On the machine, `station` lists the repo commands.
 - **i3** with a quiet night theme (Space Mono Nerd Font, muted greys + one teal accent),
   py3status bar, picom, rofi launcher, dunst notifications, aurora contour wallpaper.
 - **Laptop power tuning**: power-saver profile on battery / balanced on AC (udev),
-  PCIe ASPM `powersupersave`, screen blank after 5 min / off after 10, brightness gauge.
+  PCIe ASPM `powersupersave`, battery charge limit 75-80% (longevity), screen blank after
+  5 min / off after 10, brightness gauge.
 - **Input**: touchpad tap-to-click + natural scrolling (libinput), display layout menu for
   external screens.
 - **Security & maintenance**: LUKS full-disk encryption on fresh installs, nftables firewall
@@ -345,4 +346,7 @@ cache/                # downloaded ISOs (gitignored)
 - Docker is installed but not enabled: `sudo systemctl start docker` when needed.
 - The firewall uses its own `inet filter` table and never flushes the whole ruleset, so
   Tailscale's rules are left alone. To accept SSH, uncomment the line in `system/etc/nftables.conf`.
+- Battery charge limit (`system/etc/tmpfiles.d/battery-charge-limit.conf`): charges to 80%,
+  resumes below 75%. For one full charge before a trip:
+  `echo Standard | sudo tee /sys/class/power_supply/BAT0/charge_types` (the next boot restores the limit).
 - Suspend is s2idle on this hardware (no S3): expect a few % battery per hour with the lid closed.

@@ -41,7 +41,7 @@ New machine: [usb-install.md](usb-install.md).
 - **Lid closed = lock + suspend.** This hardware only has s2idle sleep: expect a few % battery
   per hour. Shut down for multi-day storage.
 - `sudo powertop` shows what draws power right now.
-- Battery charging stops at 90% (Dell firmware setting, survives reinstalls).
+- **Battery charges to 80%, resumes below 75%** (`/etc/tmpfiles.d/battery-charge-limit.conf`, also stored in the Dell BIOS). Need 100% for a trip: `echo Standard | sudo tee /sys/class/power_supply/BAT0/charge_types`; the next boot restores the limit.
 
 ## Security
 
