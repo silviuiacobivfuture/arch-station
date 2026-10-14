@@ -108,15 +108,21 @@ step_system() {
   sudo nft -c -f /etc/nftables.conf
 }
 
-step_services() {
-  log "services: services.txt"
+# enable_units <services.txt>: one unit per line, "user:" prefix = systemctl --user
+enable_units() {
   local u
+  sudo systemctl daemon-reload; systemctl --user daemon-reload
   while IFS= read -r u; do
     case "$u" in
       user:*) systemctl --user enable --now "${u#user:}" ;;
       *)      sudo systemctl enable --now "$u" ;;
     esac
-  done < <(list "$HERE/services.txt")
+  done < <(list "$1")
+}
+
+step_services() {
+  log "services: services.txt"
+  enable_units "$HERE/services.txt"
   sudo systemctl restart nftables.service
   local g; for g in docker libvirt; do getent group "$g" >/dev/null && sudo usermod -aG "$g" "$USER"; done
   # first command-not-found database (afterwards pkgfile-update.timer refreshes it daily)
@@ -163,6 +169,8 @@ step_personal() {
       esac
     done < <(list "$PERSONAL/system.list")
   fi
+  [ -f "$PERSONAL/services.txt" ] && enable_units "$PERSONAL/services.txt"
+  return 0
 }
 
 step_secrets() {

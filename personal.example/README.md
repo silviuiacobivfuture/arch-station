@@ -11,6 +11,7 @@ personal/
 ├── home/                 # their contents, filled by tools/capture.sh
 ├── system.list           # personal files under / (e.g. a sudoers rule, a VPN toggle script)
 ├── system/
+├── services.txt          # units to enable from those files, same format as ../services.txt
 └── secrets.tar.gpg       # SSH keys, VPN configs: built by tools/make-secrets.sh (gpg, passphrase)
 ```
 

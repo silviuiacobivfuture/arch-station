@@ -263,6 +263,7 @@ personal/
 ├── denylist.txt     # words check-clean.sh must never find in commits (names, hosts, IPs)
 ├── home.list home/  # personal files under ~ (private i3 bindings, .bashrc.local, .ssh/config, *.env)
 ├── system.list system/
+├── services.txt     # personal units to enable (same format as services.txt)
 └── secrets.tar.gpg  # SSH keys, VPN configs, Moonlight pairing (station secrets)
 ```
 
