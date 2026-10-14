@@ -34,6 +34,7 @@ feh
 dex
 xorg-xset
 xorg-xrandr
+xorg-xinput
 arandr
 autorandr
 dunst
