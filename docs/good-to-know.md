@@ -92,8 +92,10 @@ New machine: [usb-install.md](usb-install.md).
   the first stream and goes down only when the **last** Moonlight window closes; a VPN you
   switched on yourself is never dropped.
 - **Streams start in desktop mode**: absolute mouse, system keys not captured, windowed, so
-  i3 shortcuts keep working on the laptop. For games (relative mouse, keys to the host) set
-  `MOONLIGHT_FLAGS=""` or your own flags in `~/.config/moonlight-stream.env`.
+  i3 shortcuts keep working on the laptop. Per host, a launcher can pass its own:
+  `exec env MOONLIGHT_FLAGS="--display-mode windowed" moonlight-stream <host>` (game mouse,
+  keys to the host) or `--capture-system-keys fullscreen` (keys go remote only in fullscreen).
+  A value in `~/.config/moonlight-stream.env` would override every launcher.
 - Wi-Fi power saving is off on purpose (it causes stutter). `mtr <host>` shows where lag comes from.
 
 ## When something breaks

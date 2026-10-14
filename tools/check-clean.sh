@@ -26,7 +26,7 @@ TEXT=()
 for f in "${FILES[@]}"; do [ -f "$f" ] && grep -Iq . "$f" 2>/dev/null && TEXT+=("$f"); done
 
 scan() {  # <label> <pattern> [grep mode flags, default -E] [strict: ignore the ok-marker]
-  local out; out=$(grep -n ${3:--E} -- "$2" "${TEXT[@]}" 2>/dev/null | grep -v '^tools/check-clean.sh:')
+  local out; out=$(grep -Hn ${3:--E} -- "$2" "${TEXT[@]}" 2>/dev/null | grep -v '^tools/check-clean.sh:')
   [ -n "${4:-}" ] || out=$(grep -v 'check-clean:ok' <<<"$out")
   [ -n "$out" ] && { echo "[$1]"; echo "$out" | sed 's/^/    /' | head -20; fail=1; }
 }
@@ -35,7 +35,7 @@ scan "private key"   'BEGIN [A-Z ]*PRIVATE KEY'
 scan "token"         '(ghp_|gho_|github_pat_|sk-ant-|xox[bp]-|AKIA[0-9A-Z]{16}|glpat-)[A-Za-z0-9_-]{8,}'
 scan "password/secret assignment" '(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*["'"'"']?[A-Za-z0-9+/_-]{8,}' -iE
 # 3. IPv4 addresses other than loopback / any / broadcast-style examples
-ips=$(grep -nEo '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' "${TEXT[@]}" 2>/dev/null | grep -vE ':(127\.0\.0\.1|0\.0\.0\.0|255\.255\.255\.[0-9]+|10\.0\.2\.2)$' | grep -v '^tools/check-clean.sh:')
+ips=$(grep -HnEo '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' "${TEXT[@]}" 2>/dev/null | grep -vE ':(127\.0\.0\.1|0\.0\.0\.0|255\.255\.255\.[0-9]+|10\.0\.2\.2)$' | grep -v '^tools/check-clean.sh:')
 if [ -n "$ips" ]; then
   ips=$(while IFS= read -r l; do f=${l%%:*}; rest=${l#*:}; n=${rest%%:*}; sed -n "${n}p" "$f" | grep -q 'check-clean:ok' || echo "$l"; done <<<"$ips")
   [ -n "$ips" ] && { echo "[IPv4 address]"; echo "$ips" | sed 's/^/    /' | head -20; fail=1; }
