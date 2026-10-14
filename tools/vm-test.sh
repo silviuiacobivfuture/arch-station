@@ -172,8 +172,11 @@ phase_bootstrap() {
   log "phase 2: boot installed system, run bootstrap.sh (full), ~20-60 min"
   boot_disk
   "${SSH[@]}" 'cat > /tmp/pass' < "$W/passfile"
-  "${SSH[@]}" 'cd ~/arch-station && SECRETS_PASSFILE=/tmp/pass ./bootstrap.sh' 2>&1 | tee "$W/bootstrap.log" | grep -E '^\S*==>|!!|error|Error' || true
-  [ "${PIPESTATUS[0]}" -eq 0 ] || die "bootstrap.sh failed (see $W/bootstrap.log)"
+  # pipefail: the pipeline fails when bootstrap.sh (ssh) fails; grep finding nothing is fine.
+  if ! "${SSH[@]}" 'cd ~/arch-station && SECRETS_PASSFILE=/tmp/pass ./bootstrap.sh' 2>&1 | tee "$W/bootstrap.log" \
+       | { grep -E '^\S*==>|!!|error|Error' || true; }; then
+    die "bootstrap.sh failed (see $W/bootstrap.log)"
+  fi
   stop_vm; sleep 3
   log "phase 2 ok: bootstrap finished"
 }

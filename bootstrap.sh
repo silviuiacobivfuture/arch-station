@@ -60,6 +60,10 @@ step_aur() {
   # `paru` is in aur.txt itself, so it gets compiled against the current pacman.
   log "AUR: packages/aur.txt (built with makepkg)"
   local pkgs p tmp; mapfile -t pkgs < <(list "$HERE/packages/aur.txt")
+  # rustup (pacman.txt) provides cargo but ships no toolchain: paru's build needs one.
+  if command -v rustup >/dev/null && ! rustup toolchain list 2>/dev/null | grep -q stable; then
+    rustup default stable || warn "rustup default stable failed (offline?)"
+  fi
   tmp="$(mktemp -d)"
   for p in "${pkgs[@]}"; do
     if pacman -Qq "$p" >/dev/null 2>&1; then echo "  $p already installed"; continue; fi
@@ -134,10 +138,6 @@ step_desktop() {
   mkdir -p "$HOME/.config/arch-station"; echo "$HERE" > "$HOME/.config/arch-station/repo"   # for `station`
   # Moonlight stream settings (resolution, fps, window mode); pairing comes from secrets
   python3 "$HERE/tools/moonlight-settings.py" apply "$HERE/config/moonlight.ini" "$MOONLIGHT_CONF"
-  # rustup ships no toolchain; give it the stable one so cargo/rustc work
-  if command -v rustup >/dev/null && ! rustup toolchain list 2>/dev/null | grep -q stable; then
-    rustup default stable || warn "rustup default stable failed (offline?)"
-  fi
 }
 
 step_personal() {
