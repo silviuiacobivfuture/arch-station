@@ -65,7 +65,11 @@ phase_install() {
   (cd "$CACHE" && grep " $iso\$" arch-sha256sums.txt | sha256sum -c --quiet -)
   rm -rf "$W/iso" && mkdir -p "$W/iso"
   bsdtar -xf "$CACHE/$iso" -C "$W/iso" arch/boot/x86_64/vmlinuz-linux arch/boot/x86_64/initramfs-linux.img 'loader/entries/*'
-  local opts; opts="$(grep -h '^options' "$W"/iso/loader/entries/*x86_64-linux.conf | head -1 | sed 's/^options *//')"
+  # The plain Linux entry; its filename changes between ISO releases (…x86_64-linux.conf, 01-archiso-linux.conf).
+  local entry opts
+  entry="$(grep -l 'vmlinuz-linux' "$W"/iso/loader/entries/*.conf | grep -v -e speech -e memtest | head -1)" || true
+  [ -n "$entry" ] || { echo "vm-test: no Linux boot entry in the ISO's loader/entries"; exit 1; }
+  opts="$(grep -h '^options' "$entry" | sed 's/^options *//')"
 
   log "bundle: repo (git-tracked files) + synthetic personal overlay + dummy secrets"
   rm -rf "$W/http" && mkdir -p "$W/http/arch-station"
