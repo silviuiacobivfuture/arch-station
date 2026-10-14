@@ -313,7 +313,6 @@ exec --no-startup-id /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
 exec --no-startup-id copyq
 
 # --- Upgrades (2026-10-14) ---
-exec --no-startup-id autotiling                     # alternate split direction automatically
 exec --no-startup-id udiskie --automount --notify   # auto-mount USB drives
 exec --no-startup-id gammastep                      # night light, config in ~/.config/gammastep
 bindsym $mod+n exec --no-startup-id pkill -USR1 -x gammastep   # night light on/off (e.g. for gaming)

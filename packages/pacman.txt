@@ -101,7 +101,6 @@ arch-audit           # list installed packages with known CVEs
 plocate              # fast `locate`, daily index timer
 gammastep            # night light (Super+n toggles)
 udiskie              # auto-mount USB drives
-autotiling           # alternate split direction in i3
 zoxide               # `z <dir>` jumps
 eza                  # ls with git/icons
 tmux
