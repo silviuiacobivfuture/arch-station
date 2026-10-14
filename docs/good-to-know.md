@@ -97,6 +97,7 @@ New machine: [usb-install.md](usb-install.md).
   keys to the host) or `--capture-system-keys fullscreen` (keys go remote only in fullscreen).
   A value in `~/.config/moonlight-stream.env` would override every launcher.
 - Wi-Fi power saving is off on purpose (it causes stutter). `mtr <host>` shows where lag comes from.
+- Lag or stutter: [moonlight-tuning.md](moonlight-tuning.md) has the diagnosis steps and the settings that help.
 
 ## When something breaks
 
