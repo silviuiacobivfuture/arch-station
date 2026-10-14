@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Toolbox cheat sheet: what this machine's tools can do, as a floating, searchable overlay.
+
+Companion to i3-cheatsheet (Ctrl+Shift+L, i3 keys). This one (Ctrl+Shift+Alt+L) covers the
+shell, Arch, system, network, dev, cloud, media and Moonlight. Content lives in a plain text
+file so it is easy to extend:  ~/.config/toolbox-cheatsheet/sheet.txt
+
+Keyboard: type to filter, Up/Down to move, Enter (or click) copies the command, Esc closes.
+
+  toolbox-cheatsheet          toggle the window
+  toolbox-cheatsheet --dump   print "section<TAB>command<TAB>description" (used by `tb`)
+"""
+import os
+import signal
+import subprocess
+import sys
+
+SHEET = os.path.expanduser("~/.config/toolbox-cheatsheet/sheet.txt")
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "toolbox-cheatsheet.pid")
+
+
+def load():
+    """[(section, [(command, description), ...]), ...] from the sheet file."""
+    sections, cur = [], None
+    try:
+        lines = open(SHEET, encoding="utf-8").read().splitlines()
+    except OSError:
+        return [("Missing", [(SHEET, "sheet file not found")])]
+    for line in lines:
+        s = line.strip()
+        if s.startswith("## "):
+            cur = (s[3:].strip(), [])
+            sections.append(cur)
+        elif s and not s.startswith("#") and " :: " in s and cur is not None:
+            cmd, desc = s.split(" :: ", 1)
+            cur[1].append((cmd.strip(), desc.strip()))
+    return sections
+
+
+if "--dump" in sys.argv:
+    for sec, rows in load():
+        for cmd, desc in rows:
+            print(f"{sec}\t{cmd}\t{desc}")
+    sys.exit(0)
+
+
+def toggle_off_if_running():
+    try:
+        pid = int(open(PIDFILE).read().strip())
+        os.kill(pid, 0)
+    except Exception:
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+        os.remove(PIDFILE)
+    except Exception:
+        pass
+    return True
+
+
+import warnings  # noqa: E402
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+import gi  # noqa: E402
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("Pango", "1.0")
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+
+# Night palette of the station: #0b0a16 background, greys, one teal accent
+CSS = b"""
+window { background-color: #0b0a16; }
+.title { color: #6fb3ac; font-size: 20px; font-weight: 700; }
+.subtitle { color: #5c5f7e; font-size: 12px; }
+.search { background: #14122a; color: #e2e6f0; border-radius: 8px;
+          border: 1px solid #2a2647; padding: 8px 10px; margin: 0 4px; }
+list { background: transparent; }
+row { background: #110f22; border-radius: 8px; margin: 2px 4px; padding: 6px 10px; }
+row:selected, row:selected:focus { background: #1f1b3d; }
+row.section, row.section:selected { background: transparent; margin-top: 12px; padding: 2px 6px; }
+.section-label { color: #a678b8; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+.cmd { color: #8fcbc4; font-family: "SpaceMono Nerd Font Mono", monospace; font-size: 12px; }
+.desc { color: #b8c0d4; font-size: 13px; }
+.status { color: #6fb3ac; font-size: 12px; margin: 6px 4px 0 4px; }
+scrollbar { background: transparent; }
+scrollbar slider { background: #2a2647; border-radius: 6px; min-width: 8px; }
+"""
+
+
+class Sheet(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Toolbox Cheatsheet")
+        try:
+            self.set_wmclass("toolbox-cheatsheet", "toolbox-cheatsheet")
+        except Exception:
+            pass
+        self.set_default_size(1000, 760)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_keep_above(True)
+        self.connect("key-press-event", self.on_key)
+        self.sections = load()
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        for m in ("top", "bottom", "start", "end"):
+            getattr(outer, f"set_margin_{m}")(16)
+        self.add(outer)
+
+        n = sum(len(r) for _, r in self.sections)
+        t = Gtk.Label(label="Toolbox", xalign=0)
+        t.get_style_context().add_class("title")
+        s = Gtk.Label(label=f"{n} commands · type to filter · ↑↓ move · Enter copies · Esc closes", xalign=0)
+        s.get_style_context().add_class("subtitle")
+        outer.pack_start(t, False, False, 0)
+        outer.pack_start(s, False, False, 2)
+
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text("Search commands, tools, topics…")
+        self.search.get_style_context().add_class("search")
+        self.search.connect("search-changed", lambda *_: self.refilter())
+        self.search.connect("activate", lambda *_: self.copy_selected())
+        outer.pack_start(self.search, False, False, 8)
+
+        self.list = Gtk.ListBox()
+        self.list.set_selection_mode(Gtk.SelectionMode.BROWSE)
+        self.list.set_filter_func(self.filter_row)
+        self.list.connect("row-activated", lambda _l, row: self.copy_row(row))
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.add(self.list)
+        outer.pack_start(scroller, True, True, 0)
+
+        self.status = Gtk.Label(label="", xalign=0)
+        self.status.get_style_context().add_class("status")
+        outer.pack_start(self.status, False, False, 0)
+
+        self.build()
+
+    def build(self):
+        for sec, rows in self.sections:
+            hdr = Gtk.ListBoxRow()
+            hdr.set_selectable(False)
+            hdr.set_activatable(False)
+            hdr.get_style_context().add_class("section")
+            lab = Gtk.Label(label=sec.upper(), xalign=0)
+            lab.get_style_context().add_class("section-label")
+            hdr.add(lab)
+            hdr.section, hdr.hay, hdr.cmd = sec, None, None
+            self.list.add(hdr)
+            for cmd, desc in rows:
+                row = Gtk.ListBoxRow()
+                box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+                c = Gtk.Label(label=cmd, xalign=0)
+                c.get_style_context().add_class("cmd")
+                c.set_width_chars(42)
+                c.set_max_width_chars(42)
+                c.set_line_wrap(True)
+                c.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                d = Gtk.Label(label=desc, xalign=0)
+                d.get_style_context().add_class("desc")
+                d.set_line_wrap(True)
+                box.pack_start(c, False, False, 0)
+                box.pack_start(d, True, True, 0)
+                row.add(box)
+                row.section, row.cmd = sec, cmd
+                row.hay = f"{sec} {cmd} {desc}".lower()
+                self.list.add(row)
+
+    def filter_row(self, row):
+        q = self.search.get_text().strip().lower()
+        if not q:
+            return True
+        words = q.split()
+        if row.hay is None:  # section header: visible if any of its rows match
+            return any(r.section == row.section and r.hay and all(w in r.hay for w in words)
+                       for r in self.list.get_children())
+        return all(w in row.hay for w in words)
+
+    def visible_rows(self):
+        return [r for r in self.list.get_children() if r.cmd and r.get_child_visible() and r.get_mapped()]
+
+    def refilter(self):
+        self.list.invalidate_filter()
+        GLib.idle_add(self.select_first)
+
+    def select_first(self):
+        rows = [r for r in self.list.get_children() if r.cmd and self.filter_row(r)]
+        if rows:
+            self.list.select_row(rows[0])
+        self.status.set_text("" if rows else "No matches.")
+        return False
+
+    def copy_row(self, row):
+        if not row or not row.cmd:
+            return
+        text = row.cmd
+        try:
+            subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode(), check=True)
+            self.status.set_text(f"Copied:  {text}")
+        except Exception as e:
+            self.status.set_text(f"Copy failed: {e}")
+
+    def copy_selected(self):
+        self.copy_row(self.list.get_selected_row())
+
+    def move(self, step):
+        rows = [r for r in self.list.get_children() if r.cmd and self.filter_row(r)]
+        if not rows:
+            return
+        cur = self.list.get_selected_row()
+        i = rows.index(cur) if cur in rows else -1
+        nxt = rows[max(0, min(len(rows) - 1, i + step))]
+        self.list.select_row(nxt)
+        nxt.grab_focus()
+        self.search.grab_focus_without_selecting()
+
+    def on_key(self, _w, ev):
+        k = ev.keyval
+        if k == Gdk.KEY_Escape:
+            self.close()
+            return True
+        if k in (Gdk.KEY_Down, Gdk.KEY_Up, Gdk.KEY_Page_Down, Gdk.KEY_Page_Up):
+            self.move({Gdk.KEY_Down: 1, Gdk.KEY_Up: -1, Gdk.KEY_Page_Down: 10, Gdk.KEY_Page_Up: -10}[k])
+            return True
+        if k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self.copy_selected()
+            return True
+        return False
+
+
+def main():
+    if toggle_off_if_running():
+        return
+    try:
+        open(PIDFILE, "w").write(str(os.getpid()))
+    except OSError:
+        pass
+    prov = Gtk.CssProvider()
+    prov.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    win = Sheet()
+    win.connect("destroy", Gtk.main_quit)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *_: (Gtk.main_quit(), True)[1])
+    win.show_all()
+    win.search.grab_focus()
+    win.select_first()
+    try:
+        Gtk.main()
+    finally:
+        try:
+            os.remove(PIDFILE)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()

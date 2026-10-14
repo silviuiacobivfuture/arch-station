@@ -67,6 +67,13 @@ alias cves='arch-audit --upgradable'
 [ -f /usr/share/doc/pkgfile/command-not-found.bash ] && . /usr/share/doc/pkgfile/command-not-found.bash
 # recoverable delete: `del file` moves to trash (`trash-list`, `trash-restore`)
 command -v trash-put >/dev/null && alias del='trash-put'
+# tb [words]: fuzzy-search the toolbox cheat sheet (same content as Ctrl+Shift+Alt+L); Enter copies
+tb() {
+  local pick
+  pick=$(toolbox-cheatsheet --dump | fzf --delimiter='\t' --with-nth=2,3 --tabstop=4 --query="$*" \
+         --prompt='toolbox> ' --preview-window=hidden) || return
+  pick=$(cut -f2 <<<"$pick"); printf '%s' "$pick" | xclip -selection clipboard; echo "copied: $pick"
+}
 
 export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ssh-agent.socket"
 export TERMINAL=xfce4-terminal

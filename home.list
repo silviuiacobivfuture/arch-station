@@ -32,3 +32,6 @@ Pictures/Wallpapers/contours.py
 Pictures/Wallpapers/series.py
 .config/git/config
 .local/bin/rofi-power
+.local/bin/i3-cheatsheet
+.local/bin/toolbox-cheatsheet
+.config/toolbox-cheatsheet/sheet.txt

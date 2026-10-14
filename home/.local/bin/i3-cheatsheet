@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+"""i3 keybinding cheat sheet — a floating, scrollable, searchable overlay.
+
+Parses ~/.config/i3/config and ~/.config/i3/config.d/*.conf, pulling each
+`bindsym` with a human description (the comment above it, else the command),
+grouped by mode. Styled dark to match the rest of the setup.
+
+  i3-cheatsheet            launch the GUI
+  i3-cheatsheet --dump     print parsed bindings to stdout (no GUI; for testing)
+
+Bound to Ctrl+Shift+L in config.d/personal.conf (toggle).
+"""
+import glob
+import os
+import re
+import sys
+
+CONFIG = os.path.expanduser("~/.config/i3/config")
+CONFIG_D = os.path.expanduser("~/.config/i3/config.d")
+
+MOD_MAP = {
+    "$mod": "Super", "Mod4": "Super", "Mod1": "Alt",
+    "Control": "Ctrl", "Ctrl": "Ctrl", "Shift": "Shift",
+}
+
+
+def prettify_keys(keys):
+    out = []
+    for part in keys.split("+"):
+        out.append(MOD_MAP.get(part, part))
+    return out
+
+
+# i3 native commands that describe themselves better than any comment
+NATIVE = {
+    "focus", "move", "split", "layout", "fullscreen", "kill", "reload",
+    "restart", "exit", "resize", "workspace", "floating", "sticky", "border",
+    "gaps", "scratchpad", "nop", "mark", "unmark", "swap", "rename", "bar",
+}
+DIRECTIVE_RE = re.compile(r'^(bindsym|bindcode|exec|set|for_window|assign|'
+                          r'floating_modifier|mode)\b')
+
+
+def describe_command(cmd):
+    """Turn a raw i3 command into a short readable action."""
+    c = cmd.strip()
+    c = re.sub(r'^exec\s+(--no-startup-id\s+)?', '', c)
+    if c and c[0] in "'\"":
+        q = c[0]
+        end = c.find(q, 1)
+        if end != -1:
+            c = c[1:end]
+    m = re.match(r'^(bash|sh)\s+-c\s+(.*)$', c)
+    if m:
+        c = m.group(2).strip().strip("'\"")
+    c = re.sub(r'\s+', ' ', c).strip()
+    if len(c) > 90:
+        c = c[:87] + "…"
+    return c
+
+
+def native_desc(cmd):
+    """Readable text for a built-in i3 command (ignores comments)."""
+    c = re.sub(r'\s+', ' ', cmd.strip())
+    # workspaces: "workspace number $ws2" / "move container to workspace number $ws2"
+    m = re.search(r'\$ws(\d+)', c)
+    if m:
+        n = m.group(1)
+        if c.startswith("move"):
+            return f"move window to workspace {n}"
+        return f"switch to workspace {n}"
+    if re.match(r'^workspace\b', c):
+        return "switch to " + c
+    # tidy first letter
+    return c[0].upper() + c[1:] if c else c
+
+
+def clean_comment(text):
+    """Strip key-hint parentheticals / trailing '— key' / '; script:' tails."""
+    t = text
+    t = re.sub(r'\s*\((?=[^)]*(?:Super|Ctrl|Shift|Mod|Alt))[^)]*\)', '', t)  # (Super+Shift+x)
+    t = re.split(r'\s+—\s+', t, maxsplit=1)[0]      # drop trailing em-dash key hint
+    t = re.split(r';\s*script:', t, maxsplit=1)[0]  # drop "; script: ..."
+    return t.strip().rstrip(";,:").strip()
+
+
+def pick_comment(block):
+    """First genuinely descriptive line of a comment block, or None."""
+    for line in block:
+        if DIRECTIVE_RE.match(line) or "$mod+" in line or "$mod " in line:
+            continue           # commented-out code, not a description
+        if line.endswith(":"):
+            continue           # section header like "alternatively ...:"
+        cleaned = clean_comment(line)
+        if cleaned:
+            return cleaned
+    return None
+
+
+def parse_file(path, mod_value):
+    """Yield (mode, keys, description) for each bindsym in a file."""
+    rows = []
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return rows
+
+    block = []          # contiguous comment lines above a binding
+    mode = "default"
+    mode_depth = 0
+
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            block = []
+            continue
+        if line.startswith("#"):
+            text = line.lstrip("#").strip()
+            if text and not set(text) <= set("-=#* "):
+                block.append(text)
+            continue
+
+        mm = re.match(r'^mode\s+"([^"]+)"\s*\{', line)
+        if mm:
+            mode = mm.group(1)
+            mode_depth = 1
+            block = []
+            continue
+        if mode_depth and line == "}":
+            mode = "default"
+            mode_depth = 0
+            block = []
+            continue
+
+        bm = re.match(r'^bindsym\s+(\S+)\s+(.*)$', line)
+        if bm:
+            keys, cmd = bm.group(1), bm.group(2)
+            cmd_s = cmd.strip()
+            first = cmd_s.split()[0] if cmd_s else ""
+            modeenter = re.match(r'^mode\s+"([^"]+)"', cmd_s)
+            if first in NATIVE:
+                desc = native_desc(cmd_s)          # built-in: command wins
+            elif modeenter:
+                desc = f'enter "{modeenter.group(1)}" mode'
+            else:
+                desc = pick_comment(block) or describe_command(cmd)
+            rows.append((mode, keys, desc))
+            block = []
+            continue
+
+        block = []
+    return rows
+
+
+def get_mod_value():
+    try:
+        for line in open(CONFIG, encoding="utf-8", errors="replace"):
+            m = re.match(r'^\s*set\s+\$mod\s+(\S+)', line)
+            if m:
+                return m.group(1)
+    except OSError:
+        pass
+    return "Mod4"
+
+
+def collect():
+    mod_value = get_mod_value()
+    files = [CONFIG] + sorted(glob.glob(os.path.join(CONFIG_D, "*.conf")))
+    all_rows = []
+    for f in files:
+        all_rows.extend(parse_file(f, mod_value))
+    # group by mode, default first
+    groups = {}
+    for mode, keys, desc in all_rows:
+        groups.setdefault(mode, []).append((keys, desc))
+    ordered = []
+    if "default" in groups:
+        ordered.append(("default", groups.pop("default")))
+    for mode in sorted(groups):
+        ordered.append((mode, groups[mode]))
+    return ordered
+
+
+# ---- dump mode (no GUI) ----
+if "--dump" in sys.argv:
+    total = 0
+    for mode, rows in collect():
+        label = "Global" if mode == "default" else f'Mode: {mode}'
+        print(f"\n== {label} ({len(rows)}) ==")
+        for keys, desc in rows:
+            print(f"  {'+'.join(prettify_keys(keys)):28}  {desc}")
+            total += 1
+    print(f"\ntotal: {total} bindings")
+    sys.exit(0)
+
+
+# ---- GUI ----
+import warnings  # noqa: E402
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+import gi  # noqa: E402
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib  # noqa: E402
+
+CSS = b"""
+window { background-color: #1a1b26; }
+.title { color: #7aa2f7; font-size: 20px; font-weight: 700; }
+.subtitle { color: #565f89; font-size: 12px; }
+.search { background: #24283b; color: #c0caf5; border-radius: 8px;
+          border: 1px solid #343b58; padding: 8px 10px; margin: 0 4px; }
+.search image { color: #565f89; }
+.section { color: #bb9af7; font-size: 13px; font-weight: 700;
+           margin: 14px 4px 4px 4px; letter-spacing: 1px; }
+.row { background: #1f2335; border-radius: 8px; padding: 7px 10px; margin: 2px 4px; }
+.row:nth-child(even) { background: #232741; }
+.desc { color: #c0caf5; font-size: 13px; }
+.keycap { background: #2a2f45; color: #7dcfff; font-family: monospace;
+          font-size: 12px; font-weight: 700; border: 1px solid #3b4261;
+          border-radius: 5px; padding: 2px 7px; margin-left: 4px; }
+.plus { color: #565f89; margin: 0 1px; }
+.empty { color: #565f89; font-size: 14px; margin: 30px; }
+scrollbar { background: transparent; }
+scrollbar slider { background: #3b4261; border-radius: 6px; min-width: 8px; }
+"""
+
+
+class Cheatsheet(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="i3 Keybindings")
+        try:
+            self.set_wmclass("i3-cheatsheet", "i3-cheatsheet")
+        except Exception:
+            pass
+        self.set_role("i3-cheatsheet")
+        self.set_default_size(900, 720)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_keep_above(True)
+        self.connect("key-press-event", self.on_key)
+
+        self.groups = collect()
+        self._rows = []  # (widget, haystack)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.set_margin_top(16); outer.set_margin_bottom(16)
+        outer.set_margin_start(16); outer.set_margin_end(16)
+        self.add(outer)
+
+        # header
+        head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        t = Gtk.Label(label="i3 Keybindings", xalign=0)
+        t.get_style_context().add_class("title")
+        n = sum(len(r) for _, r in self.groups)
+        s = Gtk.Label(label=f"{n} shortcuts · type to filter · Esc to close", xalign=0)
+        s.get_style_context().add_class("subtitle")
+        head.pack_start(t, False, False, 0)
+        head.pack_start(s, False, False, 2)
+        outer.pack_start(head, False, False, 0)
+
+        # search
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text("Search keys or actions…")
+        self.search.get_style_context().add_class("search")
+        self.search.connect("search-changed", self.on_search)
+        outer.pack_start(self.search, False, False, 8)
+
+        # scrollable body
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        scroller.add(self.body)
+        outer.pack_start(scroller, True, True, 0)
+
+        self.empty = Gtk.Label(label="No matches.")
+        self.empty.get_style_context().add_class("empty")
+        self.empty.set_no_show_all(True)
+        outer.pack_start(self.empty, False, False, 0)
+
+        self.build_rows()
+
+    def build_rows(self):
+        for mode, rows in self.groups:
+            header = Gtk.Label(
+                label=("GLOBAL" if mode == "default" else f'MODE: {mode.upper()}'),
+                xalign=0)
+            header.get_style_context().add_class("section")
+            self.body.pack_start(header, False, False, 0)
+            self._rows.append((header, None))  # section markers have no haystack
+            for keys, desc in rows:
+                row = self.make_row(keys, desc)
+                self.body.pack_start(row, False, False, 0)
+                hay = (keys + " " + " ".join(prettify_keys(keys)) + " " + desc).lower()
+                self._rows.append((row, hay))
+
+    def make_row(self, keys, desc):
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        row.get_style_context().add_class("row")
+        d = Gtk.Label(label=desc, xalign=0)
+        d.get_style_context().add_class("desc")
+        d.set_line_wrap(True)
+        row.pack_start(d, True, True, 0)
+
+        caps = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        parts = prettify_keys(keys)
+        for i, p in enumerate(parts):
+            if i:
+                plus = Gtk.Label(label="+")
+                plus.get_style_context().add_class("plus")
+                caps.pack_start(plus, False, False, 0)
+            cap = Gtk.Label(label=p)
+            cap.get_style_context().add_class("keycap")
+            caps.pack_start(cap, False, False, 0)
+        row.pack_end(caps, False, False, 0)
+        return row
+
+    def on_search(self, entry):
+        q = entry.get_text().strip().lower()
+        any_visible = False
+        # section visibility: show a section header only if it has a visible row
+        pending_header = None
+        header_has_rows = False
+        for widget, hay in self._rows:
+            if hay is None:  # section header
+                if pending_header is not None:
+                    pending_header.set_visible(header_has_rows)
+                pending_header = widget
+                header_has_rows = False
+                continue
+            show = (q in hay) if q else True
+            widget.set_visible(show)
+            if show:
+                header_has_rows = True
+                any_visible = True
+        if pending_header is not None:
+            pending_header.set_visible(header_has_rows)
+        self.empty.set_visible(not any_visible)
+
+    def on_key(self, _w, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.close()
+            return True
+        return False
+
+
+import atexit  # noqa: E402
+import signal  # noqa: E402
+
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "i3-cheatsheet.pid")
+
+
+def toggle_off_if_running():
+    """If an instance is already up, kill it and return True (so this launch
+    just closes it). Stale/dead pidfiles self-heal."""
+    try:
+        with open(PIDFILE) as f:
+            pid = int(f.read().strip())
+        os.kill(pid, 0)              # raises if not alive
+    except Exception:
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except Exception:
+        pass
+    try:
+        os.remove(PIDFILE)
+    except Exception:
+        pass
+    return True
+
+
+def main():
+    if toggle_off_if_running():
+        return
+    try:
+        with open(PIDFILE, "w") as f:
+            f.write(str(os.getpid()))
+        atexit.register(lambda: os.path.exists(PIDFILE) and os.remove(PIDFILE))
+    except Exception:
+        pass
+
+    prov = Gtk.CssProvider()
+    prov.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    win = Cheatsheet()
+    win.connect("destroy", Gtk.main_quit)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *_: (Gtk.main_quit(), True)[1])
+    win.show_all()
+    win.empty.hide()
+    win.search.grab_focus()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

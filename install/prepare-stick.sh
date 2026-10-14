@@ -11,7 +11,10 @@
 #    booted by Ventoy the Ventoy partition itself is usually locked by Ventoy's
 #    device-mapper, so the live environment mounts ARCHSTATION instead.)
 #
-# Set SKIP_UBUNTU=1 to leave the Ubuntu ISO out.
+# Env knobs (install/make-stick.sh, the wizard, sets these for you):
+#   SKIP_UBUNTU=1        leave the Ubuntu ISO out
+#   REFRESH=1            don't wipe: only re-copy the repo onto the existing ARCHSTATION partition
+#   CONFIRMED_DEV=sdX    the wizard already got the typed confirmation; don't ask again
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # repo root
@@ -22,6 +25,28 @@ DEV="${1:-}"
 [ -b "$DEV" ] || { echo "usage: sudo $0 /dev/sdX   (see lsblk)"; exit 1; }
 [ "$(lsblk -dno TRAN "$DEV")" = "usb" ] || { echo "$DEV is not a USB device — refusing."; exit 1; }
 [ "$(lsblk -dno TYPE "$DEV")" = "disk" ] || { echo "$DEV is not a whole disk (give /dev/sdX, not a partition)."; exit 1; }
+
+bundle_part() { lsblk -lnpo NAME,LABEL "$DEV" | awk '$2=="ARCHSTATION"{print $1; exit}'; }
+copy_bundle() {  # <partition>: replace arch-station/ on it with the current repo (+ personal/)
+  local mnt; mnt="$(mktemp -d)"
+  mount "$1" "$mnt"
+  rm -rf "$mnt/arch-station"; mkdir -p "$mnt/arch-station"
+  tar -C "$HERE" --exclude=./cache --exclude='__pycache__' -cf - . \
+    | tar -C "$mnt/arch-station" --no-same-owner --no-same-permissions -xf -
+  sync
+  echo "    $(find "$mnt/arch-station" -type f | wc -l) files, $(du -sh "$mnt/arch-station" | cut -f1)" \
+       "$( [ -d "$mnt/arch-station/personal" ] && echo '(personal overlay included)' || echo '(no personal overlay)')"
+  umount "$mnt"; rmdir "$mnt"
+}
+
+if [ "${REFRESH:-0}" = 1 ]; then
+  P="$(bundle_part)"
+  [ -n "$P" ] || { echo "no ARCHSTATION partition on $DEV: build the stick first (without REFRESH)"; exit 1; }
+  echo "==> refreshing the bundle on $P (ISOs untouched)"
+  copy_bundle "$P"
+  echo "==> Stick refreshed."
+  exit 0
+fi
 
 for t in sgdisk mkfs.vfat partprobe curl sha256sum; do
   command -v "$t" >/dev/null || { echo "missing $t: sudo pacman -S --needed gptfdisk dosfstools parted curl"; exit 1; }
@@ -62,30 +87,34 @@ fi
 echo
 lsblk -o NAME,SIZE,MODEL,LABEL,MOUNTPOINTS "$DEV"
 echo
-read -r -p "ERASE everything on $DEV and install Ventoy? Type the device name ($(basename "$DEV")) to confirm: " ok
-[ "$ok" = "$(basename "$DEV")" ] || { echo "aborted"; exit 1; }
+if [ "${CONFIRMED_DEV:-}" != "$(basename "$DEV")" ]; then
+  read -r -p "ERASE everything on $DEV and install Ventoy? Type the device name ($(basename "$DEV")) to confirm: " ok
+  [ "$ok" = "$(basename "$DEV")" ] || { echo "aborted"; exit 1; }
+fi
 
 for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do umount "$p" 2>/dev/null || true; done
 # Ventoy2Disk asks its own two "y" confirmations.
 # -r 256: keep 256 MiB free at the end for the ARCHSTATION partition.
-(cd "ventoy-$VTAG" && ./Ventoy2Disk.sh -I -g -r 256 "$DEV")
+if [ "${CONFIRMED_DEV:-}" = "$(basename "$DEV")" ]; then
+  (cd "ventoy-$VTAG" && printf 'y\ny\n' | ./Ventoy2Disk.sh -I -g -r 256 "$DEV")
+else
+  (cd "ventoy-$VTAG" && ./Ventoy2Disk.sh -I -g -r 256 "$DEV")
+fi
 partprobe "$DEV" || true; sleep 2
 sgdisk -n 3:0:0 -t 3:0700 -c 3:ARCHSTATION "$DEV"
 partprobe "$DEV" || true; sleep 2
-mkfs.vfat -F 32 -n ARCHSTATION "${DEV}3"
+P3="$(lsblk -lnpo NAME "$DEV" | sed -n 4p)"   # disk, ventoy data, VTOYEFI, then ours
+mkfs.vfat -F 32 -n ARCHSTATION "$P3"
 
 partprobe "$DEV" || true; sleep 3
 MNT="$(mktemp -d)"
-mount "${DEV}1" "$MNT"
+mount "$(lsblk -lnpo NAME "$DEV" | sed -n 2p)" "$MNT"
 echo "==> copying ISOs + bundle (this takes a few minutes)"
 cp "$CACHE/$AISO" "$MNT/"
 [ -n "$UISO" ] && cp "$CACHE/$UISO" "$MNT/"
 sync; ls -la "$MNT"; umount "$MNT"
 
-echo "==> copying bundle to the ARCHSTATION partition"
-mount "${DEV}3" "$MNT"
-mkdir -p "$MNT/arch-station"
-tar -C "$HERE" --exclude=./cache -cf - . | tar -C "$MNT/arch-station" --no-same-owner --no-same-permissions -xf -
-sync; ls -la "$MNT/arch-station"
-umount "$MNT"; rmdir "$MNT"
+rmdir "$MNT"
+echo "==> copying the repo to the ARCHSTATION partition"
+copy_bundle "$(bundle_part)"
 echo "==> Stick ready. Boot the laptop from it (UEFI), pick the Arch ISO in the Ventoy menu."

@@ -333,5 +333,12 @@ bindsym XF86AudioPause exec --no-startup-id playerctl play-pause
 bindsym XF86AudioNext exec --no-startup-id playerctl next
 bindsym XF86AudioPrev exec --no-startup-id playerctl previous
 
+# Cheat sheets: i3 keys (Ctrl+Shift+L) and the toolbox (Ctrl+Shift+Alt+L), both toggle
+for_window [title="i3 Keybindings"] floating enable, border pixel 0
+for_window [class="(?i)i3-cheatsheet"] floating enable, border pixel 0
+for_window [class="(?i)toolbox-cheatsheet"] floating enable, border pixel 0
+bindsym Control+Shift+l exec --no-startup-id ~/.local/bin/i3-cheatsheet
+bindsym Control+Shift+Mod1+l exec --no-startup-id ~/.local/bin/toolbox-cheatsheet
+
 # Machine/person-specific bindings (not in the repo): ~/.config/i3/config.d/*.conf
 include ~/.config/i3/config.d/*.conf

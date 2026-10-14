@@ -36,6 +36,8 @@ gitignored `personal/` overlay that travels on the USB stick next to the repo. S
 | `Super+Tab` | window switcher |
 | `Super+Shift+s` / `Print` | region screenshot to clipboard / flameshot |
 | `Ctrl+Shift+x` | pass all keys through to a Moonlight stream |
+| `Ctrl+Shift+L` | i3 keybinding cheat sheet |
+| `Ctrl+Shift+Alt+L` | toolbox cheat sheet: 160+ commands for the shell, Arch, system, network, dev, cloud, media, Moonlight (Enter copies; `tb` in a terminal) |
 | brightness keys | brightness with on-screen gauge (never below 5%) |
 | `Super+c` / `Super+.` | calculator / emoji picker (rofi) |
 | `Ctrl+Super+v` | clipboard history (CopyQ) |
@@ -52,20 +54,27 @@ packages/             # pacman.txt, aur.txt, flatpak.txt
 home.list  home/      # dotfiles under ~ (list + contents)
 system.list  system/  # files under / (power, firewall, Wi-Fi)
 services.txt          # systemd units to enable ("user:" = --user)
-install/              # USB stick: archinstall.json, live-install.sh, prepare-stick.sh, test-stick-in-vm.sh
+install/              # USB stick: make-stick.sh (wizard), prepare-stick.sh, live-install.sh, archinstall.json, test-stick-in-vm.sh
 tools/                # capture.sh, check-clean.sh, make-secrets.sh, hooks/pre-commit
 personal.example/     # template for the gitignored personal/ overlay
 ```
 
 ## Build a new machine from USB
 
-On any Linux machine with this repo (and your `personal/` overlay, if you have one):
+Plug in a stick and run the wizard (as your user):
 
 ```bash
-tools/make-secrets.sh                     # optional: SSH keys + VPN configs -> personal/secrets.tar.gpg
-sudo install/prepare-stick.sh /dev/sdX    # Ventoy + verified Arch ISO + this repo; WIPES the stick
-sudo install/test-stick-in-vm.sh /dev/sdX # optional: boot the stick in a VM first
+install/make-stick.sh
 ```
+
+It checks the tools, offers to capture this machine's config and pull/commit the repo, warns
+when your encrypted secrets are older than your keys / VPN / Moonlight pairing (and rebuilds
+them), lists USB sticks, then either **refreshes** an existing arch-station stick in seconds or
+does a **full build** (wipe, Ventoy, sha256-verified latest Arch ISO, optional Ubuntu ISO, repo +
+personal overlay), checks what landed on the stick and can boot it in a VM.
+
+Manual equivalent: `tools/make-secrets.sh`, then `sudo install/prepare-stick.sh /dev/sdX`
+(`REFRESH=1` to only update the repo on it), optionally `sudo install/test-stick-in-vm.sh /dev/sdX`.
 
 On the target machine (Secure Boot off, boot the stick in UEFI mode, pick the Arch ISO):
 
