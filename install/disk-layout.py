@@ -23,7 +23,9 @@ dev = device_handler.get_device(Path(disk))
 if dev is None:
     sys.exit(f"disk-layout: no such disk {disk}")
 
-mod = suggest_single_disk_layout(dev, filesystem_type=FilesystemType.Ext4, separate_home=False)
+# Enum member renamed Ext4 -> EXT4 in archinstall 4.x
+EXT4 = getattr(FilesystemType, "EXT4", None) or getattr(FilesystemType, "Ext4")
+mod = suggest_single_disk_layout(dev, filesystem_type=EXT4, separate_home=False)
 if inspect.isawaitable(mod):
     mod = asyncio.run(mod)
 

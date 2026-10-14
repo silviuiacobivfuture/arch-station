@@ -139,7 +139,7 @@ set -x
 H=http://10.0.2.2:$HTTP_PORT
 mkdir -p /root/usb && curl -fsS \$H/bundle.tgz | tar -xzf - -C /root/usb
 # archinstall's own layout suggestion for the VM disk (= "best-effort default layout"), unencrypted
-python3 /root/usb/arch-station/install/disk-layout.py /dev/vda plain > /root/disk.json
+python3 /root/usb/arch-station/install/disk-layout.py /dev/vda plain > /root/disk.json || { echo "VMTEST-INSTALL-RC=disk-layout"; poweroff; }
 cat /root/disk.json
 printf 'arch-station\n$PW\n$PW\n\n' | ARCH_STATION_DISK_JSON=/root/disk.json bash /root/usb/arch-station/install/live-install.sh
 rc=\$?

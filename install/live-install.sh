@@ -47,6 +47,7 @@ DISK_JSON="$WORK/disk.json"
 LUKS_PW=""
 if [ -n "${ARCH_STATION_DISK_JSON:-}" ]; then
   cp "$ARCH_STATION_DISK_JSON" "$DISK_JSON"
+  [ -s "$DISK_JSON" ] || { echo "ARCH_STATION_DISK_JSON is empty: the disk layout step failed."; exit 1; }
 else
   mapfile -t DISKS < <(lsblk -dnpo NAME,TYPE,RM,TRAN | awk '$2 == "disk" && $3 == 0 && $4 != "usb" { print $1 }')
   [ "${#DISKS[@]}" -gt 0 ] || { echo "No internal disk found (lsblk)."; exit 1; }
