@@ -38,7 +38,7 @@ clean() {  # [exit-code]: after a failed run keep the ISO (logs are always saved
   [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true
   if [ -d "$W" ]; then
     rm -rf "$LOGS"; mkdir -p "$LOGS"
-    cp -f "$W"/*.log "$W"/*.png "$W"/*.ppm "$LOGS"/ 2>/dev/null || true
+    cp -f "$W"/*.log "$W"/*.png "$LOGS"/ 2>/dev/null || true
     chmod -R u+w "$W" && rm -rf "$W"
   fi
   if [ "$rc" -eq 0 ]; then
