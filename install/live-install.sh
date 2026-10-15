@@ -131,6 +131,9 @@ if [ -n "$TARGET" ] && [ -d "$TARGET/home/dev" ]; then
   find "$TARGET/home/dev/arch-station" -type f -exec chmod 644 {} +
   chmod 755 "$TARGET"/home/dev/arch-station/*.sh "$TARGET"/home/dev/arch-station/install/*.sh "$TARGET"/home/dev/arch-station/tools/*.sh "$TARGET"/home/dev/arch-station/tools/hooks/*
   find "$TARGET/home/dev/arch-station" -path "*/.local/bin/*" -type f -exec chmod 755 {} +
+  # Any other script (shebang), e.g. ~/.fehbg, which i3 runs at login to set the wallpaper
+  find "$TARGET/home/dev/arch-station" -path "*/.git" -prune -o -type f -size -1024k \
+    -exec sh -c 'for f; do [ "$(head -c2 "$f")" = "#!" ] && chmod 755 "$f"; done; true' _ {} +
   [ -d "$TARGET/home/dev/arch-station/personal" ] && chmod -R go-rwx "$TARGET/home/dev/arch-station/personal"
   echo "==> Bundle copied to /home/dev/arch-station on the new system."
 else
