@@ -90,6 +90,14 @@ PY
     || cp "$W/shot.ppm" "${1%.png}.ppm"
 }
 stop_vm() { [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true; rm -f "$W/qemu.pid"; }
+# shutdown_vm: clean poweroff so the guest flushes its disk (a plain kill loses the last writes),
+# falling back to stop_vm after 90 s.
+shutdown_vm() {
+  local pid t=0; pid="$(cat "$W/qemu.pid" 2>/dev/null)" || return 0
+  "${SSH[@]}" 'sync; sudo systemctl poweroff' 2>/dev/null || true
+  while kill -0 "$pid" 2>/dev/null && [ $t -lt 90 ]; do sleep 2; t=$((t+2)); done
+  stop_vm
+}
 trap 'rc=$?; stop_vm; [ -n "${HTTP_PID:-}" ] && kill "$HTTP_PID" 2>/dev/null || true; [ "$CLEAN" = 1 ] && clean "$rc"' EXIT
 
 boot_disk() {
@@ -185,7 +193,7 @@ phase_bootstrap() {
        | { grep -E '^\S*==>|!!|error|Error' || true; }; then
     die "bootstrap.sh failed (see $W/bootstrap.log)"
   fi
-  stop_vm; sleep 3
+  shutdown_vm
   log "phase 2 ok: bootstrap finished"
 }
 
