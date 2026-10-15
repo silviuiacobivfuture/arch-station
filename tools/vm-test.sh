@@ -55,6 +55,8 @@ log()  { printf '\n\033[1;36m[vm-test %(%H:%M:%S)T] %s\033[0m\n' -1 "$*"; }
 die()  { printf '\033[1;31m[vm-test] %s\033[0m\n' "$*"; exit 1; }
 for t in qemu-system-x86_64 qemu-img bsdtar curl python3 ssh ssh-keygen gpg; do command -v $t >/dev/null || die "missing $t (sudo pacman -S qemu-base edk2-ovmf)"; done
 [ -w /dev/kvm ] || die "/dev/kvm not writable"
+[ -w /dev/vhost-vsock ] || die "/dev/vhost-vsock not writable (sudo modprobe vhost_vsock)"
+[ -x /usr/lib/systemd/systemd-ssh-proxy ] || die "systemd-ssh-proxy missing (systemd >= 256 needed)"
 OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
 [ -f "$OVMF_CODE" ] || die "UEFI firmware missing: sudo pacman -S edk2-ovmf"
 DISPLAY_OPT=(-display none)
@@ -63,7 +65,12 @@ if [ "$WINDOW" = 1 ]; then
   DISPLAY_OPT=(-display gtk,zoom-to-fit=on)
 fi
 
-SSH=(ssh -p "$SSH_PORT" -i "$W/id_test" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 dev@127.0.0.1)
+# SSH over AF_VSOCK (systemd-ssh-generator binds sshd to vsock port 22 inside VMs): it bypasses
+# the guest's network and firewall, so the station's own nftables rules (inbound SSH closed)
+# stay exactly as on real hardware. The port forward on $SSH_PORT is kept for manual use.
+VSOCK_CID=3
+SSH=(ssh -i "$W/id_test" -o ProxyCommand="/usr/lib/systemd/systemd-ssh-proxy vsock/$VSOCK_CID 22" -o ProxyUseFdpass=yes
+     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 dev@vsock/$VSOCK_CID)
 QEMU_COMMON=(-enable-kvm -cpu host -m 6144 -smp 4 -machine q35
   -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE"
   -drive if=pflash,format=raw,file="$W/vars.fd"
@@ -88,6 +95,7 @@ trap 'rc=$?; stop_vm; [ -n "${HTTP_PID:-}" ] && kill "$HTTP_PID" 2>/dev/null || 
 boot_disk() {
   local bg=(-daemonize); [ "$WINDOW" = 1 ] && bg=()   # a window needs QEMU attached to this X session
   qemu-system-x86_64 "${QEMU_COMMON[@]}" -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22 \
+    -device vhost-vsock-pci,guest-cid=$VSOCK_CID \
     -serial file:"$W/serial-disk.log" "${bg[@]}" -pidfile "$W/qemu.pid" &
   [ "$WINDOW" = 1 ] || wait $!
   wait_ssh 300 || die "installed system did not come up on ssh (see $W/serial-disk.log)"

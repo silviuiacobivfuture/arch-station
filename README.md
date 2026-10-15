@@ -246,7 +246,8 @@ overlay with dummy secrets, so no real keys or hosts enter the VM, and it instal
 disk encryption (nobody is at the console to type a passphrase). Work files live in
 `~/.cache/arch-station-vmtest` and the ISO in `cache/` (`station vm-test clean` removes both).
 Without `--window` the VM is invisible; once installed,
-`ssh -p 2299 -i ~/.cache/arch-station-vmtest/id_test dev@127.0.0.1` gets a shell in it.
+`ssh -i ~/.cache/arch-station-vmtest/id_test dev@vsock/3` gets a shell in it (over vsock, which the
+VM's firewall does not filter).
 `--window` needs `qemu-ui-gtk`; inside the VM the user is `dev`, password `vmtest`.
 
 **Why it takes 40-90 minutes:** the VM is a separate computer with nothing installed, so it
