@@ -228,6 +228,7 @@ python-i3ipc
 xdotool
 xorg-xev
 xorg-xwininfo
+xorg-xprop
 xorg-xkill
 wmctrl
 xsel

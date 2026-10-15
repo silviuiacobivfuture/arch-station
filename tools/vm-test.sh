@@ -206,8 +206,13 @@ phase_verify() {
   log "phase 4: graphical login screenshot (lightdm autologin, test only)"
   "${SSH[@]}" "sudo sed -i 's/^#\?autologin-user=.*/autologin-user=dev/; s/^#\?autologin-session=.*/autologin-session=i3/' /etc/lightdm/lightdm.conf; sudo groupadd -f autologin; sudo gpasswd -a dev autologin >/dev/null; sudo systemctl restart lightdm"
   sleep 25; screenshot "$W/desktop.png"
-  "${SSH[@]}" "DISPLAY=:0 xfce4-terminal >/dev/null 2>&1 & sleep 6; DISPLAY=:0 rofi -show drun >/dev/null 2>&1 & sleep 3" || true
+  # What the logged-in session really looks like (checks run inside the i3 session's environment)
+  local sess='export DISPLAY=:0; export $(tr "\0" "\n" < /proc/$(pgrep -u dev -x i3 | head -1)/environ | grep -E "^(LANG|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS)=" | xargs)'
+  if "${SSH[@]}" "$sess; xprop -root _XROOTPMAP_ID 2>/dev/null | grep -q 'pixmap id'"; then echo "PASS wallpaper set"; else echo "FAIL wallpaper set"; fi | tee -a "$W/verify.log"
+  if "${SSH[@]}" "$sess; case \$LANG in *UTF-8*|*utf8*) true ;; *) false ;; esac"; then echo "PASS session locale is UTF-8"; else echo "FAIL session locale is UTF-8"; fi | tee -a "$W/verify.log"
+  "${SSH[@]}" "$sess; i3-msg -q exec xfce4-terminal; sleep 6; i3-msg -q exec 'rofi -show drun'; sleep 3" || true
   screenshot "$W/desktop-apps.png"
+  fails=$(( fails + $(grep -c '^FAIL \(wallpaper\|session\)' "$W/verify.log" || true) ))
   if [ "$WINDOW" = 1 ]; then
     log "the installed station is open in the QEMU window (user dev, password $PW). Close the window when done."
     while [ -f "$W/qemu.pid" ] && kill -0 "$(cat "$W/qemu.pid")" 2>/dev/null; do sleep 2; done
