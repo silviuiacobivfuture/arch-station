@@ -225,7 +225,7 @@ phase_bootstrap() {
 phase_verify() {
   log "phase 3: verify"
   [ -f "$W/qemu.pid" ] || boot_disk
-  "${SSH[@]}" 'bash -s' < "$ROOT/tools/vm-verify.sh" | tee "$W/verify.log"
+  "${SSH[@]}" 'bash -s' < "$ROOT/tools/vm-verify.sh" | tee "$W/verify.log" || true   # exits with the failure count; counted below
   local fails; fails=$(grep -c '^FAIL' "$W/verify.log" || true)
 
   log "phase 4: graphical login screenshot (lightdm autologin, test only)"
