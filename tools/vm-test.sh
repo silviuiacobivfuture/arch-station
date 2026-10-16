@@ -3,6 +3,7 @@
 #
 #   tools/vm-test.sh            # install -> bootstrap -> verify -> screenshot (40-90 min, ~4 GB download)
 #   tools/vm-test.sh verify     # re-run only the checks against the VM disk from the last run
+#   tools/vm-test.sh open       # boot the VM from the last run (kept without --clean) to try it by hand
 #   tools/vm-test.sh clean      # delete the VM disk, work files and cached Arch ISOs
 #
 # Options (any order):  --window  show the VM in a window (needs qemu-ui-gtk); at the end the
@@ -59,10 +60,21 @@ for t in qemu-system-x86_64 qemu-img bsdtar curl python3 ssh ssh-keygen gpg; do 
 [ -x /usr/lib/systemd/systemd-ssh-proxy ] || die "systemd-ssh-proxy missing (systemd >= 256 needed)"
 OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
 [ -f "$OVMF_CODE" ] || die "UEFI firmware missing: sudo pacman -S edk2-ovmf"
-DISPLAY_OPT=(-display none)
+[ "${1:-}" = open ] && WINDOW=1
+DISPLAY_OPT=(-display none) VGA=(-vga std)
 if [ "$WINDOW" = 1 ]; then
   qemu-system-x86_64 -display help 2>/dev/null | grep -qx gtk || die "--window needs the QEMU window: sudo pacman -S qemu-ui-gtk"
-  DISPLAY_OPT=(-display gtk,zoom-to-fit=on)
+  # Fullscreen at the native size of the monitor it opens on (i3's focused output), so nothing
+  # is stretched. grab-on-hover: the keyboard belongs to the VM while the pointer is over it, so
+  # Super+... reaches the VM's i3 and not this one. Ctrl+Alt+F leaves fullscreen.
+  RES=$(python3 -c 'import json,subprocess as sp
+q=lambda t: json.loads(sp.run(["i3-msg","-t",t],capture_output=True,text=True).stdout)
+o=[w["output"] for w in q("get_workspaces") if w["focused"]]
+r=[x["rect"] for x in q("get_outputs") if o and x["name"]==o[0]]
+print("%dx%d" % (r[0]["width"], r[0]["height"]) if r else "")' 2>/dev/null) || RES=""
+  RES="${VMTEST_RES:-${RES:-1920x1080}}"
+  DISPLAY_OPT=(-display gtk,zoom-to-fit=on,grab-on-hover=on,show-tabs=off -full-screen)
+  VGA=(-vga none -device "VGA,edid=on,xres=${RES%x*},yres=${RES#*x}")
 fi
 
 # SSH over AF_VSOCK (systemd-ssh-generator binds sshd to vsock port 22 inside VMs): it bypasses
@@ -75,7 +87,7 @@ QEMU_COMMON=(-enable-kvm -cpu host -m 6144 -smp 4 -machine q35
   -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE"
   -drive if=pflash,format=raw,file="$W/vars.fd"
   -drive file="$W/disk.qcow2",if=virtio,format=qcow2
-  -vga std "${DISPLAY_OPT[@]}" -monitor unix:"$W/monitor.sock",server,nowait)
+  "${VGA[@]}" "${DISPLAY_OPT[@]}" -monitor unix:"$W/monitor.sock",server,nowait)
 
 wait_ssh() {  # <timeout-s>
   local t=0; until "${SSH[@]}" true 2>/dev/null; do sleep 5; t=$((t+5)); [ $t -lt "$1" ] || return 1; done
@@ -184,12 +196,25 @@ RUN
   log "phase 1 ok: installed"
 }
 
+# --window: progress screen (tools/vm-progress.sh) fullscreen in the VM while bootstrap runs;
+# its header is personal/brand.txt when present
+show_progress() {
+  "${SSH[@]}" 'cat > /tmp/vm-progress.sh' < "$ROOT/tools/vm-progress.sh"
+  [ -s "$ROOT/personal/brand.txt" ] && "${SSH[@]}" 'cat > /tmp/brand.txt' < "$ROOT/personal/brand.txt"
+  local sess='export DISPLAY=:0; export $(tr "\0" "\n" < /proc/$(pgrep -u dev -x i3 | head -1)/environ | grep -E "^(LANG|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS)=" | xargs)'
+  "${SSH[@]}" "for i in \$(seq 30); do pgrep -u dev -x i3 >/dev/null && break; sleep 2; done; $sess
+    i3-msg -q 'exec --no-startup-id xterm -class vmprogress -T setup -fa \"DejaVu Sans Mono\" -fs 12 -bg \"#0b0f14\" -fg \"#c8d3e0\" -b 0 -u8 -e bash /tmp/vm-progress.sh /tmp/bootstrap.log'
+    sleep 2; i3-msg -q '[class=\"vmprogress\"] fullscreen enable'" || log "progress screen not shown (no i3 session yet)"
+}
+
 phase_bootstrap() {
   log "phase 2: boot installed system, run bootstrap.sh (full), ~20-60 min"
   boot_disk
   "${SSH[@]}" 'cat > /tmp/pass' < "$W/passfile"
+  [ "$WINDOW" = 1 ] && show_progress
   # pipefail: the pipeline fails when bootstrap.sh (ssh) fails; grep finding nothing is fine.
-  if ! "${SSH[@]}" 'cd ~/arch-station && SECRETS_PASSFILE=/tmp/pass ./bootstrap.sh' 2>&1 | tee "$W/bootstrap.log" \
+  # The guest keeps its own copy of the log in /tmp/bootstrap.log for the progress screen.
+  if ! "${SSH[@]}" 'set -o pipefail; cd ~/arch-station && SECRETS_PASSFILE=/tmp/pass ./bootstrap.sh 2>&1 | tee /tmp/bootstrap.log' 2>&1 | tee "$W/bootstrap.log" \
        | { grep -E '^\S*==>|!!|error|Error' || true; }; then
     die "bootstrap.sh failed (see $W/bootstrap.log)"
   fi
@@ -224,9 +249,19 @@ phase_verify() {
   log "ALL CHECKS PASSED"
 }
 
+# open: boot the VM left by the last run (without --clean) to try the station by hand.
+phase_open() {
+  [ -f "$W/disk.qcow2" ] || die "no VM disk: run tools/vm-test.sh --window (without --clean) first"
+  log "opening the installed station (user dev, password $PW). Close the window when done; tools/vm-test.sh clean deletes it."
+  boot_disk
+  while [ -f "$W/qemu.pid" ] && kill -0 "$(cat "$W/qemu.pid")" 2>/dev/null; do sleep 2; done
+  rm -f "$W/qemu.pid"
+}
+
 case "${1:-all}" in
   all)       phase_install; phase_bootstrap; phase_verify ;;
+  open)      phase_open ;;
   bootstrap) phase_bootstrap; phase_verify ;;
   verify)    phase_verify ;;
-  *) die "usage: $0 [all|bootstrap|verify|clean] [--window] [--clean]" ;;
+  *) die "usage: $0 [all|bootstrap|verify|open|clean] [--window] [--clean]" ;;
 esac
