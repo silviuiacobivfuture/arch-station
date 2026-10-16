@@ -53,6 +53,8 @@ fi
 [ -f /usr/share/fzf/completion.bash ] && . /usr/share/fzf/completion.bash
 # zoxide: `z proj` jumps to the best match among dirs you've visited, `zi` picks interactively
 command -v zoxide >/dev/null && eval "$(zoxide init bash)"
+command -v mise >/dev/null && eval "$(mise activate bash)"      # per-project tool versions
+command -v direnv >/dev/null && eval "$(direnv hook bash)"     # per-project .envrc
 # eza: ls with icons and git status
 if command -v eza >/dev/null; then
   alias ls='eza --group-directories-first'

@@ -169,6 +169,14 @@ Generated from [`home/.config/toolbox-cheatsheet/sheet.txt`](../home/.config/too
 | `uv tool install <pkg>` | install a Python CLI in isolation |
 | `pnpm dlx <pkg>` | run a Node CLI without installing |
 | `cargo new <name> / go mod init <name>` | start a Rust / Go project |
+| `mise use node@22` | pin a tool version for this project (python@3.12, go@latest ...) |
+| `direnv allow` | load this project's .envrc whenever you cd in |
+| `just <task>` | run a task from the project's justfile |
+| `xh get <url> / xh post <url> a=1` | friendly curl for APIs |
+| `gdb ./prog / valgrind ./prog` | debugger / memory errors |
+| `pgcli <db-url>` | Postgres with completion; sqlite3 <file> for SQLite |
+| `ruff check . / ruff format .` | Python lint / format |
+| `meld <a> <b>` | visual diff of files or folders |
 
 ## Containers, Kubernetes, cloud
 
@@ -185,6 +193,8 @@ Generated from [`home/.config/toolbox-cheatsheet/sheet.txt`](../home/.config/too
 | `tofu init / tofu plan / tofu apply` | OpenTofu (Terraform-compatible) |
 | `ansible-playbook -i <inv> <play.yml>` | run a playbook |
 | `aws configure / gcloud init / az login` | cloud CLI logins |
+| `lazydocker` | docker TUI (containers, logs, images) |
+| `kind create cluster / kind delete cluster` | throwaway local Kubernetes |
 
 ## Secrets and security
 

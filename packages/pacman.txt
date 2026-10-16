@@ -151,6 +151,19 @@ ttf-dejavu
 ttf-liberation
 
 # --- dev tooling
+mise                  # per-project tool versions (node/python/go/...): `mise use node@22`
+direnv                # loads a project's .envrc when you cd in
+gdb
+valgrind
+xh                    # friendlier curl for APIs
+just                  # per-project task runner (justfile)
+ruff                  # Python lint + format
+sqlite
+pgcli                 # Postgres client with completion
+lazydocker            # TUI for docker, like lazygit
+kind                  # throwaway local Kubernetes clusters (in docker)
+jdk-openjdk
+meld                  # visual diff / merge
 shellcheck
 shfmt
 lazygit
