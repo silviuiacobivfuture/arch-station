@@ -61,7 +61,7 @@ if command -v eza >/dev/null; then
   alias lt='eza --tree --level=2 --icons=auto'
 fi
 # Arch: read the news before upgrading, list packages with known CVEs
-alias update='paru -Pw; read -rp "Upgrade now? [y/N] " a; [ "$a" = y ] && paru'
+alias update='station update'   # news since last upgrade, paru -Syu, flatpak, reboot/.pacnew check
 alias cves='arch-audit --upgradable'
 # unknown command -> "it's in package X" (pkgfile database, refreshed daily by pkgfile-update.timer)
 [ -f /usr/share/doc/pkgfile/command-not-found.bash ] && . /usr/share/doc/pkgfile/command-not-found.bash

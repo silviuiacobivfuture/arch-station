@@ -9,6 +9,7 @@ done
 [ -f "$R/bootstrap.sh" ] || { echo "station: repo not found (set ARCH_STATION=/path/to/repo)"; exit 1; }
 
 case "${1:-help}" in
+  update)    exec "$R/tools/update.sh" ;;
   stick)     exec "$R/install/make-stick.sh" ;;
   capture)   exec "$R/tools/capture.sh" ;;
   bootstrap) shift; exec "$R/bootstrap.sh" "$@" ;;
@@ -20,6 +21,7 @@ case "${1:-help}" in
   docs)      exec glow "$R/docs/good-to-know.md" ;;
   *) cat <<USAGE
 station <command>          repo: $R
+  update      Arch news since the last upgrade, then paru -Syu + flatpak; flags reboot/.pacnew
   stick       wizard: build or refresh the USB install stick
   capture     copy this machine's config into the repo (then: git diff, commit)
   bootstrap   re-apply steps: station bootstrap dotfiles services ...

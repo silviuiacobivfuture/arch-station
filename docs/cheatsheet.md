@@ -10,10 +10,10 @@ Generated from [`home/.config/toolbox-cheatsheet/sheet.txt`](../home/.config/too
 
 | Command / keys | What it does |
 |---|---|
-| `update` | Arch news first, then upgrade everything (paru) |
+| `update` | = station update: Arch news since the last upgrade, then paru -Syu + flatpak; flags reboot / .pacnew |
 | `cves` | installed packages with known security issues |
 | `station capture` | copy this machine's config into the repo (then git diff / commit) |
-| `station bootstrap <step>` | re-apply one step: packages aur flatpak dotfiles system services desktop personal secrets vpn |
+| `station bootstrap <step>` | re-apply one step: packages aur flatpak vscode dotfiles system services desktop personal secrets vpn |
 | `station stick` | wizard: build or refresh the USB install stick |
 | `station vm-test` | full install + bootstrap + checks in a throwaway VM |
 | `station secrets` | re-encrypt SSH keys, VPN configs, Moonlight pairing for the stick |

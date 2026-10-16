@@ -87,7 +87,7 @@ station verify       # every package, file, service and the firewall, PASS/FAIL
 ```
 
 Any step can be re-run alone: `station bootstrap dotfiles`, `station bootstrap services`, ...
-Steps: `packages aur flatpak dotfiles system services desktop personal secrets vpn tailnet finish`.
+Steps: `packages aur flatpak vscode dotfiles system services desktop personal secrets vpn tailnet finish`.
 
 ## Troubleshooting
 

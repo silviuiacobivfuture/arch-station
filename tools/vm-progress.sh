@@ -4,8 +4,8 @@
 # Runs inside the VM (fullscreen terminal); vm-test.sh streams the host's log into <log>.
 LOG="${1:-/tmp/bootstrap.log}"
 BRAND="${2:-/tmp/brand.txt}"
-STEPS=(pacman AUR flatpak dotfiles "system files" services desktop "personal overlay" secrets vpn tailnet done)
-NAMES=("System packages" "AUR packages" "Flatpak apps" "Dotfiles" "System files" "Services"
+STEPS=(pacman AUR flatpak vscode dotfiles "system files" services desktop "personal overlay" secrets vpn tailnet done)
+NAMES=("System packages" "AUR packages" "Flatpak apps" "VS Code extensions" "Dotfiles" "System files" "Services"
        "Desktop look & feel" "Personal overlay" "Secrets" "VPN split tunnel" "Tailnet" "Finished")
 START=$(date +%s)
 C=$'\e[38;5;117m' G=$'\e[38;5;114m' D=$'\e[38;5;240m' W=$'\e[1;97m' Y=$'\e[38;5;222m' R=$'\e[0m'

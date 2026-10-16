@@ -8,7 +8,7 @@ New machine: [usb-install.md](usb-install.md).
 
 | | |
 |---|---|
-| **Update** | `update`: shows unread Arch news first, then upgrades repo + AUR. Read the news; occasionally an update needs a manual step. |
+| **Update** | `update` (= `station update`): shows Arch news since the last upgrade, then upgrades repo + AUR + Flatpak and says if a reboot or a `.pacnew` merge is needed. Read the news; occasionally an update needs a manual step. |
 | **After updates** | `sudo pacdiff` merges `.pacnew` config files, `checkrebuild` lists AUR packages to rebuild, `cves` lists packages with known vulnerabilities. |
 | **Bad update** | `downgrade <pkg>` rolls back. If the new kernel won't boot, choose **linux-lts** in the boot menu. |
 | **Unknown command** | type it anyway: bash says which package provides it (pkgfile). |

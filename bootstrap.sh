@@ -19,7 +19,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PERSONAL="$HERE/personal"
-STEPS=(packages aur flatpak dotfiles system services desktop personal secrets vpn tailnet finish)
+STEPS=(packages aur flatpak vscode dotfiles system services desktop personal secrets vpn tailnet finish)
 BACKUP="$HOME/.local/state/arch-station/backup-$(date +%Y%m%d-%H%M%S)"
 MOONLIGHT_CONF="$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf"   # native moonlight-qt
 
@@ -85,6 +85,16 @@ step_flatpak() {
   if grep -q '^com.moonlight_stream.Moonlight' "$HERE/packages/flatpak.txt" && lscpu | grep -q GenuineIntel; then
     sudo flatpak install -y --noninteractive flathub org.freedesktop.Platform.VAAPI.Intel || true
   fi
+}
+
+step_vscode() {
+  log "vscode: packages/vscode-extensions.txt"
+  command -v code >/dev/null || { warn "code not installed (aur.txt: visual-studio-code-bin), skipping"; return 0; }
+  local e have; have="$(code --list-extensions 2>/dev/null | tr 'A-Z' 'a-z')"
+  for e in $(list "$HERE/packages/vscode-extensions.txt"); do
+    grep -qx "${e,,}" <<<"$have" && { echo "  $e already installed"; continue; }
+    code --install-extension "$e" --force >/dev/null || warn "extension $e failed"
+  done
 }
 
 step_dotfiles() {

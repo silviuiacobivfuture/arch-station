@@ -24,6 +24,7 @@ On the machine, `station` lists the repo commands.
 | Turn an existing Arch install into the station | clone the repo, run `./bootstrap.sh` ([details](#on-an-existing-arch-install)) |
 | Save a config change I made on this machine | `station capture`, `git diff`, commit ([details](#keep-the-repo-in-sync-with-the-machine)) |
 | Check this machine matches the repo | `station verify` |
+| Update everything (weekly) | `update` (= `station update`): Arch news, then repo + AUR + Flatpak |
 | Test the whole install without a spare laptop | `station vm-test` ([details](#test-without-touching-real-hardware)) |
 | Find a command I forgot | `Ctrl+Shift+Alt+L`, or `tb <words>` in a terminal |
 
@@ -121,7 +122,7 @@ From `~/.bashrc` (private ones go in `~/.bashrc.local`).
 
 | Shortcut | What it does |
 |---|---|
-| `update` | show unread Arch news, then ask before upgrading repo + AUR packages (paru) |
+| `update` | = `station update`: Arch news since the last upgrade (asks before continuing), then repo + AUR (paru -Syu) + Flatpak; flags a needed reboot and `.pacnew` files |
 | `cves` | installed packages with known vulnerabilities that have a fix available |
 | `tb [words]` | fuzzy-search the toolbox cheat sheet; Enter copies the command |
 | `cmd \| cpb` / `cpb` | copy a command's output to the clipboard / print the clipboard |
@@ -194,6 +195,7 @@ Full walkthrough and troubleshooting: [docs/usb-install.md](docs/usb-install.md)
 | `packages` | full upgrade + `packages/pacman.txt` |
 | `aur` | `packages/aur.txt` (built with makepkg; installs paru) |
 | `flatpak` | `packages/flatpak.txt` |
+| `vscode` | `packages/vscode-extensions.txt` (VS Code extensions; `station capture` refreshes the list) |
 | `dotfiles` | `home/` → `~` (files in `home.list`) |
 | `system` | `system/` → `/` (files in `system.list`: power, firewall, Wi-Fi, touchpad) |
 | `services` | enable units in `services.txt` (`user:` prefix = `systemctl --user`) |
@@ -314,7 +316,7 @@ Snapshots are not encrypted: pick a host where only you are root.
 
 ```
 bootstrap.sh          # fresh archinstall i3 system -> the station (steps, re-runnable)
-packages/             # pacman.txt, aur.txt, flatpak.txt (one package per line)
+packages/             # pacman.txt, aur.txt, flatpak.txt, vscode-extensions.txt (one per line)
 home.list  home/      # dotfiles under ~ (list + contents)
 system.list  system/  # files under / (power, firewall, Wi-Fi, touchpad)
 services.txt          # systemd units to enable ("user:" = --user)

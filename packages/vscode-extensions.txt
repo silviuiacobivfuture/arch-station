@@ -1,0 +1,6 @@
+# VS Code extensions, installed by bootstrap.sh (step vscode). Refresh with: station capture
+anthropic.claude-code
+timonwong.shellcheck
+foxundermoon.shell-format
+ms-python.python
+redhat.vscode-yaml

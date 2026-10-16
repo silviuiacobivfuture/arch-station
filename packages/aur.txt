@@ -4,3 +4,4 @@ brave-bin
 paru
 downgrade          # roll a package back to a cached/archived version
 google-cloud-cli
+visual-studio-code-bin   # VS Code, Microsoft build (marketplace + Claude Code extension); extensions: packages/vscode-extensions.txt

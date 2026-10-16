@@ -28,6 +28,10 @@ if [ -d "$ROOT/personal" ]; then
   [ -f "$ROOT/personal/system.list" ] && copy_set "$ROOT/personal/system.list" "" "$ROOT/personal/system"
 fi
 pacman -Qqem > "$ROOT/packages/.installed-aur.txt" 2>/dev/null || true
+if command -v code >/dev/null; then   # VS Code extensions: keep the header, replace the list
+  { grep '^#' "$ROOT/packages/vscode-extensions.txt"; code --list-extensions 2>/dev/null | sort -f; } > "$ROOT/packages/vscode-extensions.txt.new" \
+    && mv "$ROOT/packages/vscode-extensions.txt.new" "$ROOT/packages/vscode-extensions.txt" && echo "  vscode extensions -> packages/vscode-extensions.txt"
+fi
 MC="$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf"   # native moonlight-qt
 [ -f "$MC" ] && python3 "$ROOT/tools/moonlight-settings.py" export "$MC" "$ROOT/config/moonlight.ini" && echo "  moonlight stream settings -> config/moonlight.ini"
 python3 "$ROOT/tools/render-cheatsheet.py"
