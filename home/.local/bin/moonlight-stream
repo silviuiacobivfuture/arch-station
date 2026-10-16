@@ -26,11 +26,51 @@ if [ -n "${VPN_SERVICE:-}" ]; then
   [ "$rc" -eq 0 ] && touch "$MARK"
 fi
 
+# MOONLIGHT_PANEL_OFF=1: while this stream runs, switch the laptop panel off so the iGPU
+# only drives the external screen (no-op without one). The layout comes back
+# (autorandr) when the last such stream ends; i3 moves the panel's workspaces meanwhile.
+PANEL="${MOONLIGHT_PANEL:-eDP-1}"
+PANEL_MARK="$RUN/moonlight-panel-off.$$"
+panel_restore() {
+  rm -f "$PANEL_MARK"
+  ls "$RUN"/moonlight-panel-off.* >/dev/null 2>&1 && return   # another stream still wants it off
+  autorandr --change --default laptop >/dev/null 2>&1 || xrandr --output "$PANEL" --auto
+}
+if [ "${MOONLIGHT_PANEL_OFF:-0}" = 1 ] &&
+   xrandr --query | awk -v p="$PANEL" '$2 == "connected" && $1 != p && $3 ~ /^(primary|[0-9])/ { f = 1 } END { exit !f }'; then
+  touch "$PANEL_MARK"
+  trap panel_restore EXIT
+  trap 'exit 130' INT TERM HUP
+  xrandr --output "$PANEL" --off
+  sleep 0.5                             # let i3 move the workspaces before the size check below
+  [ -x "$HOME/.fehbg" ] && "$HOME/.fehbg"
+fi
+
 # Native moonlight-qt. Desktop-optimized input by default: --absolute-mouse so the
 # pointer/keyboard are NOT captured (relative/game mouse mode grabs both and sends
 # every key to the host); system keys never captured; windowed so i3 manages it.
 # Override the whole flag set with MOONLIGHT_FLAGS in ~/.config/moonlight-stream.env.
 FLAGS="${MOONLIGHT_FLAGS:---absolute-mouse --capture-system-keys never --display-mode windowed}"
+# Ask the host for the size of the monitor the stream opens on (i3's focused output),
+# so an ultrawide gets its native mode and the laptop panel gets 1080p. The host's
+# prep command does the matching. Skipped when FLAGS already pick a resolution;
+# MOONLIGHT_RESOLUTION=WxH forces one, MOONLIGHT_RESOLUTION=off keeps Moonlight's own.
+case " $FLAGS " in
+  *" --resolution "*|*" --720 "*|*" --1080 "*|*" --1440 "*|*" --4K "*) ;;
+  *)
+    RES="${MOONLIGHT_RESOLUTION:-}"
+    if [ -z "$RES" ] && command -v jq >/dev/null 2>&1; then
+      out=$(i3-msg -t get_workspaces 2>/dev/null | jq -r '.[]|select(.focused).output')
+      RES=$(i3-msg -t get_outputs 2>/dev/null |
+        jq -r --arg o "$out" '.[]|select(.name==$o)|"\(.rect.width)x\(.rect.height)"')
+    fi
+    [ -n "$RES" ] && [ "$RES" != off ] && FLAGS="$FLAGS --resolution $RES"
+    ;;
+esac
+# Quit the app when the stream ends. The host's resolution prep only runs on a fresh
+# app launch (and its restore on quit); reconnecting to a still-running app is a
+# "resume" that runs neither, so the host would stay at the previous client's size.
+case " $FLAGS " in *" --no-quit-after "*|*" --quit-after "*) ;; *) FLAGS="$FLAGS --quit-after" ;; esac
 if command -v moonlight >/dev/null 2>&1; then
   # shellcheck disable=SC2086
   moonlight stream $FLAGS "$HOST" "$APP"

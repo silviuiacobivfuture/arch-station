@@ -86,6 +86,19 @@ gets requested; the host conforms.
 
 ### Caveats that cost real time
 
+- **Prep commands only run on a fresh app launch — not on resume.** Sunshine runs
+  `do` when an app is launched and `undo` when it quits. Closing the Moonlight window
+  does NOT quit the app, so the next connect is a "resume" that runs neither: the host
+  silently stays at whatever resolution the *previous* client asked for (e.g. stuck at
+  1080p after a laptop session, even when you now connect from the ultrawide). Fix:
+  launch Moonlight with `--quit-after` (the `moonlight-stream` wrapper adds it by
+  default). Quitting the "Desktop" app doesn't close games — it has no process of its
+  own. To unstick a host by hand: `moonlight quit <host>`. Tell-tale sign: the prep
+  script's log has no entries for recent sessions.
+- **Client must ask for the right size.** Moonlight's saved resolution is one global
+  value. The `moonlight-stream` wrapper passes `--resolution WxH` of the i3 output it
+  is launched from, so start it from the monitor you'll watch on.
+
 - **The proprietary NVIDIA driver can reject `xrandr --newmode`** (`RRCreateMode
   BadName`) — i.e. no on-the-fly mode synthesis. On such a host you are limited to modes
   the EDID / driver already lists. If you need a mode the panel doesn't expose (e.g. an
