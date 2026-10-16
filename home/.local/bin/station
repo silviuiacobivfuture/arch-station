@@ -1,12 +1,33 @@
 #!/usr/bin/env bash
-# station: one entry point to the arch-station repo, wherever it is cloned.
-# Repo location: $ARCH_STATION, else ~/.config/arch-station/repo (written by bootstrap.sh),
-# else ~/arch-station or ~/Documents/system.
-R="${ARCH_STATION:-$(cat "$HOME/.config/arch-station/repo" 2>/dev/null || true)}"
-for d in "$R" "$HOME/arch-station" "$HOME/Documents/system"; do
-  [ -n "$d" ] && [ -f "$d/bootstrap.sh" ] && { R="$d"; break; }
-done
-[ -f "$R/bootstrap.sh" ] || { echo "station: repo not found (set ARCH_STATION=/path/to/repo)"; exit 1; }
+# station: one entry point to a station repo (one repo per machine profile), wherever cloned.
+#
+#   station <command>                this machine's repo
+#   station -p <profile> <command>   another profile's repo, e.g. build its USB stick from here
+#   station profiles                 list the known profiles
+#
+# Profiles: ~/.config/station/profiles.conf, one "name=/path/to/repo" per line (a personal
+# file: profile names and paths are yours, not the repo's).
+# This machine's repo: $STATION_REPO / $ARCH_STATION, else ~/.config/station/repo or the older
+# ~/.config/arch-station/repo (both written by bootstrap.sh), else ~/arch-station or
+# ~/Documents/system.
+PROFILES="$HOME/.config/station/profiles.conf"
+profile_repo() { awk -F= -v p="$1" '$1==p { sub(/^[^=]*=/, ""); print; exit }' "$PROFILES" 2>/dev/null; }
+
+PROFILE=""
+if [ "${1:-}" = -p ] || [ "${1:-}" = --profile ]; then
+  PROFILE="${2:-}"; [ -n "$PROFILE" ] || { echo "usage: station -p <profile> <command>"; exit 1; }
+  shift 2
+  R="$(profile_repo "$PROFILE")"; R="${R/#\~/$HOME}"
+  [ -n "$R" ] || { echo "station: no profile '$PROFILE' in $PROFILES"; exit 1; }
+else
+  for d in "${STATION_REPO:-}" "${ARCH_STATION:-}" "$(cat "$HOME/.config/station/repo" 2>/dev/null)" \
+           "$(cat "$HOME/.config/arch-station/repo" 2>/dev/null)" "$HOME/arch-station" "$HOME/Documents/system"; do
+    [ -n "$d" ] && [ -f "$d/bootstrap.sh" ] && { R="$d"; break; }
+  done
+  PROFILE="$(cat "$HOME/.config/station/profile" 2>/dev/null)"
+fi
+[ -f "${R:-}/bootstrap.sh" ] || { echo "station: repo not found (set STATION_REPO=/path/to/repo)"; exit 1; }
+PROFILE="${PROFILE:-$(basename "$R")}"
 
 case "${1:-help}" in
   update)    exec "$R/tools/update.sh" ;;
@@ -19,13 +40,22 @@ case "${1:-help}" in
   status)    git -C "$R" status -sb; git -C "$R" log --oneline -5 ;;
   path)      echo "$R" ;;
   docs)      exec glow "$R/docs/good-to-know.md" ;;
+  profiles)
+    here="$(cat "$HOME/.config/station/profile" 2>/dev/null)"
+    [ -f "$PROFILES" ] || { echo "no $PROFILES yet (lines like: name=/path/to/repo)"; exit 0; }
+    while IFS='=' read -r n p; do
+      case "$n" in ''|\#*) continue ;; esac
+      p="${p/#\~/$HOME}"
+      printf '  %-14s %s%s%s\n' "$n" "$p" "$([ -f "$p/bootstrap.sh" ] || echo '  (not cloned here)')" \
+        "$([ "$n" = "$here" ] && echo '  <- this machine')"
+    done < "$PROFILES" ;;
   *) cat <<USAGE
-station <command>          repo: $R
+station [-p <profile>] <command>     profile: $PROFILE   repo: $R
   update      Arch news since the last upgrade, then paru -Syu + flatpak; flags reboot/.pacnew
   stick       wizard: build or refresh the USB install stick
   capture     copy this machine's config into the repo (then: git diff, commit)
   bootstrap   re-apply steps: station bootstrap dotfiles services ...
-  secrets     re-encrypt SSH keys, VPN configs, Moonlight pairing (personal/secrets.tar.gpg)
+  secrets     re-encrypt the personal secrets (personal/secrets.tar.gpg)
   verify      check this machine matches the repo (packages, files, services, firewall)
   vm-test     full install + bootstrap + checks in a throwaway VM
               [--window] watch it, [--clean] delete it afterwards; "vm-test open" reopens the
@@ -33,6 +63,8 @@ station <command>          repo: $R
   status      git status + recent commits
   path        print the repo path (cd "\$(station path)")
   docs        read docs/good-to-know.md in the terminal
+  profiles    list profiles (~/.config/station/profiles.conf); -p <profile> runs a command
+              against that profile's repo, e.g.  station -p <name> stick
 USAGE
   ;;
 esac
