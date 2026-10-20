@@ -5,3 +5,4 @@ paru
 downgrade          # roll a package back to a cached/archived version
 google-cloud-cli
 visual-studio-code-bin   # VS Code, Microsoft build (marketplace + Claude Code extension); extensions: packages/vscode-extensions.txt
+sunshine-bin             # Sunshine game-streaming HOST (Moonlight server); firewall ports in system/etc/nftables.conf

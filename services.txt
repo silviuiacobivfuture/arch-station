@@ -13,3 +13,5 @@ fwupd-refresh.timer
 cups.socket
 libvirtd.socket
 user:backup-home.timer
+sshd.service
+user:app-dev.lizardbyte.app.Sunshine.service   # Sunshine streaming host
