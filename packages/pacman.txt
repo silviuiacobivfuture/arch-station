@@ -238,6 +238,7 @@ unclutter
 rofi-calc
 rofi-emoji
 python-i3ipc
+python-cryptography  # netmic: encrypted microphone audio in Moonlight streams
 xdotool
 xorg-xev
 xorg-xwininfo

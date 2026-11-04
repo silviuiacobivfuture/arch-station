@@ -1,0 +1,340 @@
+#!/usr/bin/env bash
+# netmic — use this machine's microphone inside a Moonlight stream (Sunshine has no
+# mic passthrough). See docs/netmic.md in the arch-station repo.
+#
+# CLIENT (the machine you sit at)
+#   While a Moonlight stream to a host is live, the default mic is sent to that host.
+#   SSH (a dedicated, restricted key) sets the session up; the audio goes over UDP,
+#   encrypted with a per-session key (netmic-audio). Nothing is sent outside a live
+#   stream: the sender watches the Moonlight process and stops on its own when the
+#   stream ends. moonlight-stream starts it; it runs as a systemd user unit
+#   (netmic-<NAME>) that reconnects by itself if the link drops.
+#   Hosts: ~/.config/netmic/hosts (personal), one per line:
+#     <NAME> <address as given to Moonlight> <desktop user on the host> [admin login]
+#   [admin login] is only for `netmic deploy`, when the desktop user can't be
+#   reached with your normal SSH key (e.g. `root`).
+#
+# HOST (the Moonlight / Sunshine machine)
+#   A permanent virtual microphone "Network Mic" (node net-mic), silent unless a
+#   client is feeding it, and the default mic. The client's key can ONLY run
+#   `netmic recv` or `netmic status` (forced command in ~/.ssh/authorized_keys).
+#   During a session it listens on UDP 48002 (Sunshine's reserved, unused mic port,
+#   so a firewall set up for Sunshine already allows it) and accepts only packets
+#   encrypted with that session's key.
+#
+# usage
+#   netmic                 status of this machine, and (client) of every host
+#   netmic status here     status of this machine only
+#   netmic start <host>    (client) send the mic to a host with a live stream
+#   netmic stop [host]     (client) stop sending (all hosts if none given)
+#   netmic logs [host]     (client) recent sender log
+#   netmic deploy <host>.. (client) install/refresh the host side on hosts; re-runnable
+#   netmic setup           (host) create the Network Mic, persist it, make it default
+#   netmic send <host>     (internal) the sender, run by the systemd unit
+#   netmic recv            (internal) host end of a session (forced SSH command)
+set -u
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+NODE=net-mic
+RATE=48000
+KEY="$HOME/.ssh/netmic_ed25519"
+HOSTS="$HOME/.config/netmic/hosts"
+PWCONF="$HOME/.config/pipewire/pipewire.conf.d/net-mic.conf"
+SELF="$(readlink -f "$0")"
+AUDIO="$(dirname "$SELF")/netmic-audio"   # the audio path (python), next to this script
+SESSION_EXIT=75                           # sender exit code: stream ended, don't restart
+
+if [ -t 1 ]; then G=$'\e[32m' R=$'\e[31m' Y=$'\e[33m' D=$'\e[2m' B=$'\e[1m' N=$'\e[0m'
+else G='' R='' Y='' D='' B='' N=''; fi
+ok()   { printf '  %s●%s %s\n' "$G" "$N" "$*"; }
+bad()  { printf '  %s●%s %s\n' "$R" "$N" "$*"; }
+idle() { printf '  %s○%s %s\n' "$D" "$N" "$*"; }
+warn() { printf '  %s●%s %s\n' "$Y" "$N" "$*"; }
+die()  { echo "netmic: $*" >&2; exit 1; }
+
+is_client() { [ -f "$HOSTS" ]; }
+is_host()   { [ -f "$PWCONF" ]; }
+hosts()     { awk '!/^#/ && NF>=3 {print toupper($1), $2, $3, ($4 ? $4 : $3)}' "$HOSTS"; }
+
+# ------------------------------------------------------------------ client
+
+# resolve <NAME|address> -> "NAME address user admin"
+resolve() {
+  [ -f "$HOSTS" ] || die "no $HOSTS — this machine isn't set up as a client"
+  hosts | awk -v q="$1" 'toupper($1)==toupper(q) || $2==q {print; f=1; exit} END{exit !f}' \
+    || die "unknown host '$1' (see $HOSTS)"
+}
+unit_of() { echo "netmic-$1.service"; }
+
+# Is a Moonlight stream to <address> live? = a moonlight process streaming to it
+# (its arguments contain `stream` and the address) that holds open UDP sockets.
+# A closed or hung client doesn't.
+stream_live() {
+  local addr=$1 p fd l udp args
+  udp=$(awk 'NR>1{print $10}' /proc/net/udp /proc/net/udp6 2>/dev/null)
+  for p in $(pgrep -x moonlight); do
+    args=" $(tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null) "
+    [[ $args == *" stream "* && $args == *" $addr "* ]] || continue
+    for fd in /proc/"$p"/fd/*; do
+      l=$(readlink "$fd" 2>/dev/null) || continue
+      [[ $l =~ ^socket:\[([0-9]+)\]$ ]] && grep -qx "${BASH_REMATCH[1]}" <<<"$udp" && return 0
+    done
+  done
+  return 1
+}
+
+ssh_args() { # ssh options for the restricted key
+  echo -i "$KEY" -T -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 \
+       -o ServerAliveInterval=2 -o ServerAliveCountMax=3 -o IPQoS=lowdelay \
+       -o ClearAllForwardings=yes -o RequestTTY=no
+}
+
+cmd_send() {
+  local name ip user
+  read -r name ip user _ < <(resolve "${1:?usage: netmic send <host>}") || exit 1
+  [ -f "$KEY" ] || die "missing key $KEY (run: netmic deploy $name)"
+  # Timestamps survive systemd restarts, so a flapping connection can never
+  # keep the sender alive after the stream is gone.
+  local started="$XDG_RUNTIME_DIR/netmic-$name.started" seen="$XDG_RUNTIME_DIR/netmic-$name.seen"
+  [ -f "$started" ] || date +%s >"$started"
+  over() { # true once there's no reason to keep sending
+    local now; now=$(date +%s)
+    if stream_live "$ip"; then echo "$now" >"$seen"; return 1; fi
+    # 45 s for Moonlight to open the stream; 6 s once a seen stream disappears.
+    (( now > $(cat "$started") + 45 )) && (( now > $(cat "$seen" 2>/dev/null || echo 0) + 6 ))
+  }
+  finish() { echo "no live Moonlight stream to $name — stopping"; rm -f "$started" "$seen"; exit $SESSION_EXIT; }
+  over && finish
+
+  echo "sending default mic ($(pactl get-default-source 2>/dev/null)) -> $name $user@$ip"
+  # shellcheck disable=SC2046
+  python3 "$AUDIO" send "$ip" -- ssh $(ssh_args) "$user@$ip" recv &
+  local pipe=$!
+  while kill -0 "$pipe" 2>/dev/null; do
+    if over; then kill "$pipe" 2>/dev/null; finish; fi
+    sleep 2
+  done
+  wait "$pipe"; local rc=$?
+  over && finish
+  echo "session to $name ended (rc=$rc) — retrying in 2s"
+  exit "$rc"
+}
+
+cmd_start() {
+  local name ip unit
+  read -r name ip _ < <(resolve "${1:?usage: netmic start <host>}") || exit 1
+  unit=$(unit_of "$name")
+  if systemctl --user is-active --quiet "$unit"; then echo "already sending to $name"; return 0; fi
+  systemctl --user reset-failed "$unit" 2>/dev/null
+  rm -f "$XDG_RUNTIME_DIR/netmic-$name.seen"; date +%s >"$XDG_RUNTIME_DIR/netmic-$name.started"
+  systemd-run --user --quiet --unit="$unit" --description="netmic: mic -> $name ($ip)" \
+    -p Restart=always -p RestartSec=2 -p StartLimitIntervalSec=0 \
+    -p RestartPreventExitStatus=$SESSION_EXIT -p SuccessExitStatus=$SESSION_EXIT \
+    "$SELF" send "$name" && echo "sending mic to $name (stops by itself when the stream ends)"
+}
+
+cmd_stop() {
+  local name units
+  if [ $# -gt 0 ]; then read -r name _ < <(resolve "$1") || exit 1; units=$(unit_of "$name")
+  else units=$(systemctl --user list-units --plain --no-legend 'netmic-*.service' | awk '{print $1}'); fi
+  [ -n "$units" ] || { echo "nothing running"; return 0; }
+  # shellcheck disable=SC2086
+  systemctl --user stop $units && echo "stopped: $units"
+}
+
+cmd_logs() {
+  local name
+  if [ $# -gt 0 ]; then read -r name _ < <(resolve "$1") || exit 1
+    journalctl --user -u "$(unit_of "$name")" -n 40 --no-pager -o short
+  else journalctl --user -u 'netmic-*' -n 40 --no-pager -o short; fi
+}
+
+status_client() {
+  echo "${B}netmic client$N — $(hostname)"
+  local src desc
+  src=$(pactl get-default-source 2>/dev/null)
+  desc=$(pactl list sources 2>/dev/null | awk -v s="$src" '$1=="Name:"{n=$2} $1=="Description:" && n==s {sub(/^[ \t]*Description: /,""); print; exit}')
+  if [ "$(pactl get-source-mute "$src" 2>/dev/null | awk '{print $2}')" = yes ]; then
+    warn "default mic: ${desc:-$src} — ${R}MUTED$N"
+  else ok "default mic: ${desc:-$src} ($(pactl get-source-volume "$src" 2>/dev/null | grep -o '[0-9]*%' | head -1))"; fi
+  if [ -f "$KEY" ]; then ok "key: $KEY"; else bad "key missing: $KEY (run: netmic deploy <host>)"; fi
+  if grep -qs netmic "$HOME/.local/bin/moonlight-stream" "$HOME/.local/bin/moonlight-vpn-stream"; then
+    ok "auto start/stop with Moonlight: on"
+  else bad "your Moonlight launcher doesn't call netmic"; fi
+  local name ip unit since
+  while read -r name ip _; do
+    unit=$(unit_of "$name")
+    if systemctl --user is-active --quiet "$unit"; then
+      since=$(systemctl --user show -p ActiveEnterTimestamp --value "$unit" | awk '{print $3}')
+      ok "$name ($ip): ${G}SENDING$N since $since"
+    elif stream_live "$ip"; then
+      bad "$name ($ip): stream is live but the mic is NOT being sent — run: netmic start $name"
+    else
+      idle "$name ($ip): idle (no stream)"
+    fi
+  done < <(hosts)
+}
+
+# Ask every host in parallel. A host that doesn't answer on port 22 within 1 s
+# (VPN down, machine off) is reported as unreachable without waiting longer.
+status_hosts() {
+  local tmp name ip user; tmp=$(mktemp -d)
+  while read -r name ip user _; do
+    # shellcheck disable=SC2046
+    (
+      if ! timeout 1 bash -c "exec 3<>/dev/tcp/$ip/22" 2>/dev/null; then
+        { echo "${B}$name$N ($ip)"; idle "unreachable (VPN down or host off?)"; } >"$tmp/$name"
+      elif ! timeout 6 ssh $(ssh_args) -o ConnectTimeout=4 "$user@$ip" status >"$tmp/$name" 2>&1; then
+        r=$(tail -1 "$tmp/$name"); { echo "${B}$name$N ($ip)"; bad "status failed: ${r:-timeout}"; } >"$tmp/$name"
+      fi
+    ) &
+  done < <(hosts)
+  wait
+  while read -r name _; do echo; cat "$tmp/$name"; done < <(hosts)
+  rm -rf "$tmp"
+}
+
+# ------------------------------------------------------------------ host
+
+node_up() { pw-link -i 2>/dev/null | grep -qx "$NODE:input_MONO"; }
+
+pwconf() { cat <<'EOF'
+# netmic host: permanent virtual microphone "Network Mic" (node net-mic).
+# Silent unless a netmic client is feeding it. See ~/.local/bin/netmic.
+context.objects = [
+    {   factory = adapter
+        args = {
+            factory.name     = support.null-audio-sink
+            node.name        = net-mic
+            node.description = "Network Mic"
+            media.class      = Audio/Source/Virtual
+            audio.position   = [ MONO ]
+            audio.rate       = 48000
+            object.linger    = true
+        }
+    }
+]
+EOF
+}
+
+cmd_ensure() {
+  node_up && return 0
+  # Normally PipeWire creates it from $PWCONF at login; this is the live fallback,
+  # same definition. object.linger keeps it after pw-cli exits.
+  pw-cli create-node adapter "{ factory.name = support.null-audio-sink node.name = $NODE
+    node.description = \"Network Mic\" media.class = Audio/Source/Virtual
+    audio.position = [ MONO ] audio.rate = $RATE object.linger = true }" >/dev/null || return 1
+  for _ in $(seq 40); do node_up && return 0; sleep 0.05; done
+  return 1
+}
+
+cmd_setup() {
+  mkdir -p "$(dirname "$PWCONF")"
+  pwconf | cmp -s - "$PWCONF" 2>/dev/null || pwconf >"$PWCONF"
+  cmd_ensure || die "could not create the Network Mic"
+  pactl set-default-source "$NODE" || die "could not make it the default mic"
+  echo "Network Mic is up, persistent and the default mic"
+}
+
+cmd_recv() {
+  cmd_ensure || die "could not create the $NODE node"
+  exec python3 "$AUDIO" recv
+}
+
+status_host() {
+  echo "${B}netmic host$N — $(hostname) ($(id -un))"
+  if [ -f "$PWCONF" ]; then ok "persistent config: $PWCONF"; else bad "persistent config missing — run: netmic setup"; fi
+  if node_up; then ok "Network Mic exists"; else bad "Network Mic is MISSING — run: netmic setup"; fi
+  if [ "$(pactl get-default-source 2>/dev/null)" = "$NODE" ]; then ok "Network Mic is the default mic"
+  else warn "default mic is $(pactl get-default-source 2>/dev/null) (not Network Mic)"; fi
+  if grep -qs 'netmic forced' "$HOME/.ssh/authorized_keys"; then ok "client key authorized (restricted to netmic)"
+  else idle "no client key authorized yet (run netmic deploy on the client)"; fi
+  local links feeds users
+  links=$(pw-link -l 2>/dev/null)
+  feeds=$(awk -v n="$NODE:input_MONO" '$0==n{f=1;next} /^[^ ]/{f=0} f && /\|<-/{print $2}' <<<"$links" | sort -u)
+  users=$(awk -v n="$NODE:" 'index($0,n)==1 && !/input_/{f=1;next} /^[^ ]/{f=0} f && /\|->/{sub(/:.*/,"",$2); print $2}' <<<"$links" | sort -u)
+  if [ -n "$feeds" ]; then ok "${G}RECEIVING$N from a client ($(wc -l <<<"$feeds") feed)"
+  else idle "not receiving (no client stream)"; fi
+  if [ -n "$users" ]; then ok "apps listening: $(tr '\n' ' ' <<<"$users")"
+  else idle "no app is using the mic right now"; fi
+}
+
+status_here() {
+  local any=
+  is_client && { status_client; any=1; }
+  is_host && { [ -n "$any" ] && echo; status_host; any=1; }
+  [ -n "$any" ] || echo "netmic: not set up here (client: ~/.config/netmic/hosts; host: netmic setup)"
+}
+
+cmd_status() {
+  status_here
+  if is_client && [ "${1:-}" != here ]; then status_hosts; fi
+}
+
+# ------------------------------------------------------------------ deploy
+
+# deploy <NAME>...: copy netmic + netmic-audio to each host, authorize this
+# client's key there (forced command, nothing else), run `netmic setup`.
+cmd_deploy() {
+  [ $# -gt 0 ] || die "usage: netmic deploy <host>..."
+  [ -f "$AUDIO" ] || die "missing $AUDIO"
+  if [ ! -f "$KEY" ]; then
+    ssh-keygen -q -t ed25519 -N '' -C "netmic@$(hostname) (mic only, forced command)" -f "$KEY" \
+      || die "could not create $KEY"
+    echo "created $KEY (no passphrase: it must work unattended, and can only feed the mic)"
+  fi
+  local pub netmic audio arg name ip user admin
+  pub=$(cat "$KEY.pub"); netmic=$(base64 -w0 "$SELF"); audio=$(base64 -w0 "$AUDIO")
+  for arg in "$@"; do
+    read -r name ip user admin < <(resolve "$arg") || exit 1
+    echo "=== $name ($user@$ip)"
+    local script
+    script=$(cat <<EOF
+set -e
+H=\$HOME
+mkdir -p "\$H/.local/bin" "\$H/.ssh"; chmod 700 "\$H/.ssh"
+echo $netmic | base64 -d >"\$H/.local/bin/netmic"; chmod 755 "\$H/.local/bin/netmic"
+echo $audio | base64 -d >"\$H/.local/bin/netmic-audio"; chmod 755 "\$H/.local/bin/netmic-audio"
+touch "\$H/.ssh/authorized_keys"
+{ grep -v 'netmic forced' "\$H/.ssh/authorized_keys" || true
+  echo "restrict,command=\"\$H/.local/bin/netmic forced\" $pub"; } >"\$H/.ssh/authorized_keys.netmic"
+chmod 600 "\$H/.ssh/authorized_keys.netmic"; mv "\$H/.ssh/authorized_keys.netmic" "\$H/.ssh/authorized_keys"
+grep -qs 'alias mic=' "\$H/.bashrc" "\$H/.bash_aliases" ||
+  printf '\n# netmic\nalias mic="\$HOME/.local/bin/netmic"\n' >>"\$H/.bashrc"
+"\$H/.local/bin/netmic" setup
+"\$H/.local/bin/netmic" status here
+EOF
+)
+    if [ "$admin" = "$user" ]; then
+      ssh -o BatchMode=yes "$user@$ip" 'bash -s' <<<"$script"
+    else  # log in as the admin (root) and act as the desktop user
+      ssh -o BatchMode=yes "$admin@$ip" \
+        "uid=\$(id -u $user) && runuser -u $user -- env HOME=\$(getent passwd $user | cut -d: -f6) USER=$user XDG_RUNTIME_DIR=/run/user/\$uid bash -s" <<<"$script"
+    fi || bad "deploy to $name failed"
+  done
+}
+
+# ------------------------------------------------------------------ dispatch
+
+# The restricted SSH key lands here: only `recv` and `status` are allowed.
+if [ "${1:-}" = forced ]; then
+  case "${SSH_ORIGINAL_COMMAND:-}" in
+    recv)   cmd_recv ;;
+    status) status_here ;;
+    *)      die "not allowed" ;;
+  esac
+  exit
+fi
+
+case "${1:-status}" in
+  status) shift; cmd_status "$@" ;;
+  start)  shift; cmd_start "$@" ;;
+  stop)   shift; cmd_stop "$@" ;;
+  logs)   shift; cmd_logs "$@" ;;
+  deploy) shift; cmd_deploy "$@" ;;
+  setup)  cmd_setup ;;
+  send)   shift; cmd_send "$@" ;;
+  recv)   cmd_recv ;;
+  -h|--help|help) sed -n '2,/^set -u/p' "$SELF" | sed '$d; s/^# \{0,1\}//' ;;
+  *) die "unknown command '$1' (try: netmic help)" ;;
+esac

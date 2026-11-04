@@ -43,6 +43,9 @@ alias gb="git branch"
 alias gco="git checkout"
 alias gd="git diff"
 
+# Moonlight microphone (netmic): status of this machine and every host
+alias mic="netmic"
+
 # Check open ports
 alias ports="netstat -tulanp"
 

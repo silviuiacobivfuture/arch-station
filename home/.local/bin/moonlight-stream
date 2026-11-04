@@ -71,12 +71,20 @@ esac
 # app launch (and its restore on quit); reconnecting to a still-running app is a
 # "resume" that runs neither, so the host would stay at the previous client's size.
 case " $FLAGS " in *" --no-quit-after "*|*" --quit-after "*) ;; *) FLAGS="$FLAGS --quit-after" ;; esac
+# Microphone: send this machine's mic to the host while the stream runs (netmic, see
+# docs/netmic.md). Skipped when the host isn't in ~/.config/netmic/hosts. netmic also
+# stops on its own once the stream is gone, so a crash here can't leave it sending.
+NETMIC="$HOME/.local/bin/netmic"
+netmic_on=
+[ -x "$NETMIC" ] && "$NETMIC" start "$HOST" >/dev/null 2>&1 && netmic_on=1
+
 if command -v moonlight >/dev/null 2>&1; then
   # shellcheck disable=SC2086
   moonlight stream $FLAGS "$HOST" "$APP"
 else
   flatpak run com.moonlight_stream.Moonlight stream "$HOST" "$APP"
 fi
+[ -n "$netmic_on" ] && "$NETMIC" stop "$HOST" >/dev/null 2>&1
 
 [ -n "${VPN_SERVICE:-}" ] || exit 0
 exec 9>"$LOCK"

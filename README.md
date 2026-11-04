@@ -8,7 +8,8 @@ gitignored `personal/` overlay that travels on the USB stick next to the repo
 (see [Personal overlay and secrets](#personal-overlay-and-secrets)).
 
 **Docs:** [good to know](docs/good-to-know.md) · [toolbox cheat sheet](docs/cheatsheet.md) ·
-[install from USB](docs/usb-install.md) · [Moonlight tuning](docs/moonlight-tuning.md).
+[install from USB](docs/usb-install.md) · [Moonlight tuning](docs/moonlight-tuning.md) ·
+[microphone in Moonlight](docs/netmic.md).
 On the machine, `station` lists the repo commands.
 
 **Contents:** [Quick start](#quick-start) · [What you get](#what-you-get) · [Keys](#keys) ·
@@ -53,6 +54,8 @@ On the machine, `station` lists the repo commands.
   offline wiki `wiki-search`, timeshift).
 - **Streaming client**: native Moonlight (`moonlight-qt`, keyboard grab works) with Intel
   VAAPI hardware decoding, frame pacing on, Wi-Fi power-save off to avoid stutter.
+- **Microphone in streams** (`netmic`): your mic shows up on the streamed host as "Network
+  Mic", only while a stream runs; encrypted, ~30-50 ms. See [docs/netmic.md](docs/netmic.md).
 
 ## Keys
 
@@ -109,6 +112,7 @@ from a terminal.
 | `display-menu` | rofi menu for one external screen (`Super+p`). With nothing plugged in it only resets the laptop panel |
 | `brightness-osd up\|down` | ±10% screen brightness with an on-screen gauge (the brightness keys) |
 | `moonlight-stream <host> [app]` | start a Moonlight stream (app defaults to `Desktop`), bringing a VPN up first if configured. See [Moonlight](#moonlight) |
+| `netmic` | microphone in Moonlight streams: `netmic` status, `start`/`stop <host>`, `logs`, `deploy <host>`. See [docs/netmic.md](docs/netmic.md) |
 | `rofi-power` | power menu (`Super+Shift+Escape`) |
 | `rofi-window-switch <mod>` | Alt-Tab style switcher (`Super+Tab`) |
 | `screenshot-region` | freeze the screen, pick a region (mouse, or arrows + Ctrl), PNG to clipboard (`Super+Shift+s`) |
@@ -124,6 +128,7 @@ From `~/.bashrc` (private ones go in `~/.bashrc.local`).
 |---|---|
 | `update` | = `station update`: Arch news since the last upgrade (asks before continuing), then repo + AUR (paru -Syu) + Flatpak; flags a needed reboot and `.pacnew` files |
 | `cves` | installed packages with known vulnerabilities that have a fix available |
+| `mic` | = `netmic`: is the mic being sent / received, here and on every host |
 | `tb [words]` | fuzzy-search the toolbox cheat sheet; Enter copies the command |
 | `cmd \| cpb` / `cpb` | copy a command's output to the clipboard / print the clipboard |
 | `del <file>` | move to the trash instead of deleting (`trash-list`, `trash-restore`) |
@@ -311,6 +316,9 @@ Snapshots are not encrypted: pick a host where only you are root.
   `config/moonlight.ini` and applied by bootstrap; pairing data never leaves the machine
   except inside the encrypted secrets.
 - Tuning guide: [docs/moonlight-tuning.md](docs/moonlight-tuning.md).
+- Microphone: `moonlight-stream` also sends your mic to the host for the length of the
+  stream when the host is listed in `~/.config/netmic/hosts` (personal). A station is a
+  netmic host out of the box. Setup and internals: [docs/netmic.md](docs/netmic.md).
 
 ## Layout
 

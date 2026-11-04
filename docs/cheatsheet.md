@@ -237,6 +237,10 @@ Generated from [`home/.config/toolbox-cheatsheet/sheet.txt`](../home/.config/too
 | `Ctrl+Alt+Shift+V` | type the clipboard text into the remote |
 | `Ctrl+Shift+x` | i3 passthrough mode: all keys go to the stream |
 | `moonlight-stream <host> [app]` | stream; shared VPN stays up until the last Moonlight window closes |
+| `mic` | = netmic: microphone-to-host status here and on every host (sending / receiving / idle) |
+| `netmic start <host> / netmic stop` | send this mic to a streamed host now / stop (normally automatic) |
+| `netmic logs <host>` | why the mic isn't arriving (sender log) |
+| `netmic deploy <host>` | set a host up for the mic (installs netmic, a restricted key, the Network Mic) |
 
 ## tmux (prefix = Ctrl+b)
 

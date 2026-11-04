@@ -39,5 +39,8 @@ Pictures/Wallpapers/series.py
 .config/toolbox-cheatsheet/sheet.txt
 .local/bin/station
 .local/bin/moonlight-stream
+.local/bin/netmic
+.local/bin/netmic-audio
+.config/pipewire/pipewire.conf.d/net-mic.conf
 .config/systemd/user/backup-home.service
 .config/systemd/user/backup-home.timer

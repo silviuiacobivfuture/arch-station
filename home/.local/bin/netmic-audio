@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""netmic-audio — the audio path of netmic (see `netmic help`).
+
+SSH (restricted key) is the control channel; audio goes over UDP, encrypted and
+authenticated with a per-session key that the host sends back over SSH. Every
+packet is sent twice, 10 ms apart, so a single lost packet is recovered; a loss
+that still gets through costs 10 ms (previous frame repeated), never a stall.
+
+  netmic-audio send <host-ip> -- <ssh command...>   client: mic -> host
+  netmic-audio recv                                 host (forced SSH command)
+
+Wire format: 8-byte big-endian sequence number || ChaCha20-Poly1305(frame),
+nonce = 4 zero bytes || seq, AAD = seq. Frame = 10 ms of s16le mono @ 48 kHz.
+Packets that fail authentication are dropped, so nothing on the network can
+inject audio; the key never leaves the SSH channel and dies with the session.
+"""
+import fcntl, os, select, socket, struct, subprocess, sys, termios, time
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+from cryptography.exceptions import InvalidTag
+
+RATE, BPS = 48000, 96               # bytes per ms of s16 mono
+FRAME = 10 * BPS                    # 960 bytes = 10 ms per packet
+# Receiver UDP port. 48002 is Sunshine's reserved-but-unused "mic" port, so host
+# firewalls set up for Sunshine already let it in. Extra sessions to the same
+# host fall back to 47100-47109 (only works where the firewall allows them).
+PORTS = [48002, *range(47100, 47110)]
+NODE = "net-mic"
+DBG = os.environ.get("NETMIC_DEBUG")
+T0 = time.monotonic()
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def dbg(*a):
+    if DBG:
+        log(f"{time.monotonic() - T0:7.3f}", *a)
+
+
+def nonce(seq):
+    return b"\0\0\0\0" + struct.pack(">Q", seq)
+
+
+# ----------------------------------------------------------------- client
+
+def send(ip, ssh_cmd):
+    ssh = subprocess.Popen(ssh_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    r, _, _ = select.select([ssh.stdout], [], [], 10)
+    line = ssh.stdout.readline().decode().split() if r else []
+    if len(line) != 2:
+        log(f"no session from host (ssh said {line!r}, rc={ssh.poll()})")
+        ssh.kill()
+        return 1
+    port, aead = int(line[0]), ChaCha20Poly1305(bytes.fromhex(line[1]))
+    os.set_blocking(ssh.stdout.fileno(), False)
+
+    if os.environ.get("NETMIC_TEST_STDIN"):         # tests: raw audio from stdin
+        parec = subprocess.Popen(["cat"], stdin=sys.stdin, stdout=subprocess.PIPE)
+    else:
+        parec = subprocess.Popen(
+            ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1",
+             "--latency-msec=10", "--client-name=netmic", f"--stream-name=mic -> {ip}"],
+            stdout=subprocess.PIPE)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, 0xB8)    # DSCP EF (voice)
+    sock.connect((ip, port))
+    log(f"session up: UDP {ip}:{port}, encrypted")
+
+    seq, confirmed, t_first, prev_pkt = 0, False, None, None
+    buf = bytearray()
+    src = parec.stdout.fileno()
+    try:
+        while True:
+            r, _, _ = select.select([src, ssh.stdout], [], [], 1)
+            if ssh.stdout in r:
+                try:
+                    out = os.read(ssh.stdout.fileno(), 4096)
+                except BlockingIOError:
+                    out = None
+                if out == b"":
+                    log("ssh session ended")
+                    return 1
+                if out and b"ok" in out and not confirmed:
+                    confirmed = True
+                    log("host confirms audio is arriving")
+            if src in r:
+                d = os.read(src, 65536)
+                if not d:
+                    log("microphone capture stopped")
+                    return 1
+                buf += d
+                while len(buf) >= FRAME:
+                    hdr = struct.pack(">Q", seq)
+                    pkt = hdr + aead.encrypt(nonce(seq), bytes(buf[:FRAME]), hdr)
+                    # Every packet goes out twice, 10 ms apart: new frame, then a
+                    # copy of the previous one. A single lost packet is recovered.
+                    for p in (pkt, prev_pkt) if prev_pkt else (pkt,):
+                        try:
+                            sock.send(p)
+                        except OSError as e:      # e.g. no route while VPN reconnects
+                            dbg(f"send failed: {e}")
+                    prev_pkt = pkt
+                    del buf[:FRAME]
+                    seq += 1
+                    t_first = t_first or time.monotonic()
+            if t_first and not confirmed and time.monotonic() - t_first > 4:
+                log(f"host never received UDP on port {port} — blocked by its firewall? "
+                    f"(it must allow udp {port}; Sunshine setups usually allow 48002)")
+                return 1
+    finally:
+        parec.kill()
+        ssh.kill()
+
+
+# ----------------------------------------------------------------- host
+
+def queued(fd):
+    return struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, b"\0" * 4))[0]
+
+
+def start_player(feed):
+    raw = ["--raw"] if "--raw" in subprocess.run(
+        ["pw-cat", "--help"], capture_output=True, text=True).stdout + \
+        subprocess.run(["pw-cat", "--help"], capture_output=True, text=True).stderr else []
+    # --target 0: never auto-linked anywhere (e.g. speakers); linked below.
+    p = subprocess.Popen(
+        ["pw-cat", "-p", *raw, "--target", "0", "--rate", str(RATE), "--channels", "1",
+         "--channel-map", "MONO", "--format", "s16", "--latency", "10ms",
+         "-P", f'{{ node.name = {feed} node.description = "Network Mic feed" }}', "-"],
+        stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    for _ in range(100):
+        ports = subprocess.run(["pw-link", "-o"], capture_output=True, text=True).stdout
+        if f"{feed}:output_MONO" in ports.split("\n"):
+            break
+        time.sleep(0.05)
+    if subprocess.run(["pw-link", f"{feed}:output_MONO", f"{NODE}:input_MONO"]).returncode:
+        p.kill()
+        raise SystemExit("could not link to the Network Mic")
+    return p
+
+
+def recv():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    for port in PORTS:
+        try:
+            sock.bind(("0.0.0.0", port))
+            break
+        except OSError:
+            continue
+    else:
+        raise SystemExit("no free UDP port (48002, 47100-47109)")
+    sock.setblocking(False)
+    key = os.urandom(32)
+    aead = ChaCha20Poly1305(key)
+    print(f"{port} {key.hex()}", flush=True)
+
+    player = start_player(f"net-mic-feed-{os.getpid()}")
+    OUT = player.stdin.fileno()
+    try:
+        fcntl.fcntl(OUT, 1031, 4096)          # F_SETPIPE_SZ: smallest pipe possible
+    except OSError:
+        pass
+    os.set_blocking(OUT, False)
+
+    # Jitter buffer: keep ~PIPE ms queued for the player, drop backlog above HIGH
+    # or while nobody listens, and slip single samples (<= 1 %) for clock drift.
+    E = lambda k, d: int(os.environ.get(k, d)) * BPS
+    PIPE, LOW, HIGH = E("NETMIC_PIPE_MS", 20), E("NETMIC_LOW_MS", 10), E("NETMIC_HIGH_MS", 60)
+    buf = bytearray()
+    next_seq, last_frame, ok_sent = None, b"\0" * FRAME, False
+    pending, newest, gap_since, concealed = {}, -1, None, 0
+    WAIT = 0.015
+    lost = dup = badauth = 0
+    win_min, win_end, excess = 1 << 30, time.monotonic() + 1, 0
+    last_q, last_pull = 0, time.monotonic()
+    stdin = sys.stdin.fileno()
+
+    while True:
+        r, _, _ = select.select([sock, stdin], [], [], 0.002)
+        if stdin in r and not os.read(stdin, 4096):
+            break                               # SSH closed: session over
+        if sock in r:
+            while True:
+                try:
+                    pkt = sock.recv(2048)
+                except BlockingIOError:
+                    break
+                if len(pkt) < 24:
+                    badauth += 1
+                    continue
+                hdr = pkt[:8]
+                seq = struct.unpack(">Q", hdr)[0]
+                try:
+                    frame = aead.decrypt(nonce(seq), pkt[8:], hdr)
+                except InvalidTag:
+                    badauth += 1
+                    continue
+                if not ok_sent:
+                    print("ok", flush=True)
+                    ok_sent = True
+                if next_seq is None:
+                    next_seq = seq
+                if seq < next_seq or seq in pending:
+                    dup += 1                    # the redundant copy (or a late one)
+                    continue
+                pending[seq] = frame
+                newest = max(newest, seq)
+        # Release frames in order. A gap waits up to WAIT for its copy to arrive,
+        # then is concealed by repeating the last frame (max 30 ms).
+        while next_seq is not None:
+            if next_seq in pending:
+                last_frame = pending.pop(next_seq)
+                buf += last_frame
+                next_seq += 1
+                gap_since, concealed = None, 0
+            elif newest > next_seq:
+                gap_since = gap_since or time.monotonic()
+                if time.monotonic() - gap_since < WAIT:
+                    break
+                nxt = min(pending) if pending else newest + 1
+                miss = nxt - next_seq               # skip the whole gap at once
+                lost += miss
+                dbg(f"lost {miss} packet(s) at {next_seq}")
+                fill = max(0, min(miss, 3 - concealed))   # conceal <= 30 ms in a row
+                buf += last_frame * fill
+                concealed += fill
+                next_seq, gap_since = nxt, None
+            else:
+                break
+
+        if len(buf) > HIGH:
+            cut = len(buf) - LOW
+            del buf[:cut - cut % 2]
+            dbg(f"burst cut {cut / BPS:.0f}ms")
+        q, now = queued(OUT), time.monotonic()
+        if q < last_q:
+            last_pull = now                     # the player took audio: someone listens
+        last_q = q
+        if now - last_pull > 0.1 and len(buf) > LOW:
+            cut = len(buf) - LOW                # nobody listening: build no backlog
+            del buf[:cut - cut % 2]
+        room = PIPE - q
+        if room > 0 and buf:
+            n = min(room, len(buf))
+            n -= n % 2
+            chunk, ns = bytes(buf[:n]), n // 2
+            if excess and ns >= 100:            # drop single samples, evenly spaced
+                d = min(excess, max(1, ns // 100))
+                step, parts, prev = ns // (d + 1), [], 0
+                for i in range(1, d + 1):
+                    pos = i * step * 2
+                    parts.append(chunk[prev:pos])
+                    prev = pos + 2
+                parts.append(chunk[prev:])
+                chunk, excess = b"".join(parts), excess - d
+            try:
+                os.write(OUT, chunk)
+                del buf[:n]
+            except BlockingIOError:
+                pass
+            except BrokenPipeError:
+                break
+        win_min = min(win_min, len(buf))
+        if now > win_end:
+            if win_min > LOW and not excess:
+                excess = min(win_min - LOW, 10 * BPS) // 2
+            dbg(f"level buf {len(buf) / BPS:.0f}ms pipe {q / BPS:.0f}ms "
+                f"lost {lost} dup {dup} badauth {badauth}")
+            win_min, win_end = 1 << 30, now + 1
+    player.kill()
+    dbg(f"session end: lost {lost} dup {dup} badauth {badauth}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 4 and sys.argv[1] == "send" and sys.argv[3] == "--":
+        sys.exit(send(sys.argv[2], sys.argv[4:]))
+    if sys.argv[1:] == ["recv"]:
+        recv()
+        sys.exit(0)
+    sys.exit(__doc__)
