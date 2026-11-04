@@ -2,6 +2,7 @@
 # Verified against core/extra package DBs on 2026-10-13.
 
 # --- base tooling
+zellij               # terminal multiplexer (alias zel)
 base-devel
 git
 openssh
@@ -22,6 +23,7 @@ htop
 neovim
 
 # --- X / i3 desktop (what ~/.config/i3/config actually execs)
+xsecurelock          # screen locker
 i3-wm
 i3lock
 i3status
@@ -50,6 +52,8 @@ papirus-icon-theme
 lxappearance
 
 # --- apps
+chromium
+espeak-ng            # text-to-speech
 xfce4-terminal
 thunar
 thunar-archive-plugin
@@ -71,6 +75,7 @@ openvpn
 tailscale
 
 # --- audio / bluetooth
+alsa-utils           # alsamixer (alias alx), amixer, aplay
 pipewire-pulse
 pavucontrol
 pulsemixer
@@ -151,6 +156,7 @@ ttf-dejavu
 ttf-liberation
 
 # --- dev tooling
+python-jsonschema
 mise                  # per-project tool versions (node/python/go/...): `mise use node@22`
 direnv                # loads a project's .envrc when you cd in
 gdb
