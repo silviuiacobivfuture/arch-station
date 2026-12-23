@@ -47,8 +47,13 @@ say "checking what landed on the stick"
 P1="$(lsblk -lnpo NAME "$DEV" | sed -n 2p)"
 P3="$(lsblk -lnpo NAME,LABEL "$DEV" | awk '$2=="ARCHSTATION"{print $1; exit}')"
 [ -n "$P3" ] || die "no ARCHSTATION partition on $DEV"
-M1="$(mktemp -d)"; M3="$(mktemp -d)"
-sudo mount -o ro "$P1" "$M1"; sudo mount -o ro "$P3" "$M3"
+# Reuse an existing mount (the desktop auto-mounts the stick); mount it ourselves otherwise.
+MINE=()
+mnt_ro() {  # <partition> -> sets MP to its mount point (no subshell, so MINE survives)
+  MP="$(findmnt -nro TARGET -S "$1" | head -1)"
+  if [ -z "$MP" ]; then MP="$(mktemp -d)"; sudo mount -o ro "$1" "$MP" || die "cannot mount $1"; MINE+=("$MP"); fi
+}
+mnt_ro "$P1"; M1="$MP"; mnt_ro "$P3"; M3="$MP"
 fail=0
 chk() { if [ -e "$1" ]; then printf '  %s✓%s %s\n' "$G" "$N" "$2"; else printf '  %s✗ missing:%s %s\n' "$R" "$N" "$2"; fail=1; fi; }
 chk "$(ls "$M1"/archlinux-*.iso 2>/dev/null | head -1)" "Arch ISO: $(basename "$(ls "$M1"/archlinux-*.iso 2>/dev/null | head -1)")"
@@ -60,7 +65,7 @@ done
 stick_head="$(git -c safe.directory="*" -C "$M3/arch-station" log -1 --format=%h 2>/dev/null || echo '?')"
 [ "$stick_head" = "$(git -C "$ROOT" log -1 --format=%h)" ] && printf '  %s✓%s repo on stick is %s (latest)\n' "$G" "$N" "$stick_head" \
   || { printf '  %s✗%s repo on stick is %s, expected %s\n' "$R" "$N" "$stick_head" "$(git -C "$ROOT" log -1 --format=%h)"; fail=1; }
-sudo umount "$M1" "$M3"; rmdir "$M1" "$M3"; sync
+for m in "${MINE[@]}"; do sudo umount "$m"; rmdir "$m"; done; sync
 
 [ "$fail" = 0 ] || die "stick built but something is missing (see above)"
 printf '\n%sStick ready.%s Boot it (UEFI, Secure Boot off), pick the Arch ISO, then type:\n' "$G" "$N"
