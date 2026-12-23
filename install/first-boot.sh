@@ -51,6 +51,9 @@ echo "==> Station setup: bootstrap.sh (log: $LOG)"
 echo "    It will ask for your password (sudo). Don't close this window."
 echo
 sudo -v || { box "Password" "sudo needs your password to continue. Run this again:  bash ~/arch-station/install/first-boot.sh"; exit 1; }
+# No screen blanking / auto-lock while it runs (the stock i3 config locks after 10 min idle,
+# hiding this window). The station's own settings apply after the re-login at the end.
+xset s off -dpms 2>/dev/null || true
 # Keep sudo's ticket fresh during the long run, so it asks once, not again mid-way.
 ( while sleep 50; do sudo -n -v 2>/dev/null || exit; done ) & KEEP=$!
 # `script` keeps a real terminal (so pacman/makepkg still draw progress bars; a plain
