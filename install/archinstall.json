@@ -56,7 +56,9 @@
     "gnupg",
     "exfatprogs",
     "neovim",
-    "python"
+    "python",
+    "libnewt",
+    "xterm"
   ],
   "services": [],
   "custom_commands": []

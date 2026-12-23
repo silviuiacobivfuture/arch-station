@@ -33,6 +33,9 @@ copy_bundle() {  # <partition>: replace arch-station/ on it with the current rep
   rm -rf "$mnt/arch-station"; mkdir -p "$mnt/arch-station"
   tar -C "$HERE" --exclude=./cache --exclude='__pycache__' -cf - . \
     | tar -C "$mnt/arch-station" --no-same-owner --no-same-permissions -xf -
+  # Short entry point, typed on the live ISO:  mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
+  printf '%s\n' '# arch-station: start the guided installer from the Arch live ISO:  bash /s/go' \
+    'exec bash "$(dirname "$0")/arch-station/install/wizard.sh" "$@"' > "$mnt/go"
   sync
   echo "    $(find "$mnt/arch-station" -type f | wc -l) files, $(du -sh "$mnt/arch-station" | cut -f1)" \
        "$( [ -d "$mnt/arch-station/personal" ] && echo '(personal overlay included)' || echo '(no personal overlay)')"
@@ -112,9 +115,24 @@ mount "$(lsblk -lnpo NAME "$DEV" | sed -n 2p)" "$MNT"
 echo "==> copying ISOs + bundle (this takes a few minutes)"
 cp "$CACHE/$AISO" "$MNT/"
 [ -n "$UISO" ] && cp "$CACHE/$UISO" "$MNT/"
+# Ventoy menu tip under the Arch entry: the one line to type once the live ISO is up.
+mkdir -p "$MNT/ventoy"
+cat > "$MNT/ventoy/ventoy.json" <<JSON
+{
+  "menu_tip": {
+    "left": "5%", "top": "78%", "color": "green",
+    "tips": [
+      { "image": "/$AISO",
+        "tip1": "arch-station: boot this, wait for the root prompt, then type:",
+        "tip2": "mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go" }
+    ]
+  }
+}
+JSON
 sync; ls -la "$MNT"; umount "$MNT"
 
 rmdir "$MNT"
 echo "==> copying the repo to the ARCHSTATION partition"
 copy_bundle "$(bundle_part)"
-echo "==> Stick ready. Boot the laptop from it (UEFI), pick the Arch ISO in the Ventoy menu."
+echo "==> Stick ready. Boot the machine from it (UEFI), pick the Arch ISO in the Ventoy menu, then:"
+echo "      mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go"

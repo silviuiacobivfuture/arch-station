@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Run from the Arch live ISO, as root, after connecting to the internet.
+# The install engine. Normally started by the guided installer (install/wizard.sh):
 #
-#   mkdir -p /root/usb && mount -o ro /dev/disk/by-label/ARCHSTATION /root/usb
-#   bash /root/usb/arch-station/install/live-install.sh
+#   mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
+#
+# Run on its own (plain prompts), from the Arch live ISO as root with internet:
+#   bash /s/arch-station/install/live-install.sh
 #
 # Pre-fills archinstall with install/archinstall.json (i3, NM, pipewire, systemd-boot,
-# Europe/Bucharest, user "dev" with sudo) plus the disk: the internal drive you pick here,
+# Europe/Bucharest, user "dev" with sudo) plus the disk: the internal drive you pick,
 # wiped, EFI /boot + ext4 / encrypted with LUKS (passphrase asked at every boot).
-# In the archinstall menu you only review and choose "Install".
+# Answers can come pre-filled from the wizard (then archinstall runs --silent):
+#   ARCH_STATION_HOST, ARCH_STATION_PW_HASH (sha512-crypt), ARCH_STATION_DISK, ARCH_STATION_LUKS_PW
+# Otherwise it asks, and in the archinstall menu you only review and choose "Install".
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # repo root
@@ -30,17 +34,27 @@ if ! curl -fsI -m 10 https://geo.mirror.pkgbuild.com >/dev/null 2>&1; then
   exit 1
 fi
 
-read -r -p "Hostname [arch-station]: " HOST
-HOST="${HOST:-arch-station}"
+WIZARD=""; [ -n "${ARCH_STATION_DISK:-}" ] && WIZARD=1   # answers pre-filled by install/wizard.sh
 
-while :; do
-  read -r -s -p "Password for user 'dev' (also used for root): " P1; echo
-  read -r -s -p "Repeat: " P2; echo
-  [ -n "$P1" ] && [ "$P1" = "$P2" ] && break
-  echo "Empty or mismatch, try again."
-done
-HASH="$(openssl passwd -6 -stdin <<<"$P1")"
-unset P1 P2
+HOST="${ARCH_STATION_HOST:-}"
+if [ -z "$HOST" ]; then
+  read -r -p "Hostname [arch-station]: " HOST
+  HOST="${HOST:-arch-station}"
+fi
+
+if [ -n "${ARCH_STATION_PW_HASH:-}" ]; then
+  HASH="$ARCH_STATION_PW_HASH"
+else
+  while :; do
+    read -r -s -p "Password for user 'dev' (also used for root): " P1; echo
+    read -r -s -p "Repeat: " P2; echo
+    [ -n "$P1" ] && [ "$P1" = "$P2" ] && break
+    echo "Empty or mismatch, try again."
+  done
+  HASH="$(openssl passwd -6 -stdin <<<"$P1")"
+  unset P1 P2
+fi
+unset ARCH_STATION_PW_HASH
 
 # Disk + encryption. VM runs pass ARCH_STATION_DISK_JSON (unencrypted, nobody at the console).
 DISK_JSON="$WORK/disk.json"
@@ -48,6 +62,15 @@ LUKS_PW=""
 if [ -n "${ARCH_STATION_DISK_JSON:-}" ]; then
   cp "$ARCH_STATION_DISK_JSON" "$DISK_JSON"
   [ -s "$DISK_JSON" ] || { echo "ARCH_STATION_DISK_JSON is empty: the disk layout step failed."; exit 1; }
+elif [ -n "$WIZARD" ]; then
+  # Disk chosen and erase confirmed in the wizard.
+  DISK="$ARCH_STATION_DISK"
+  [ -b "$DISK" ] || { echo "ARCH_STATION_DISK=$DISK is not a block device."; exit 1; }
+  LUKS_PW="${ARCH_STATION_LUKS_PW:-}"
+  [ "${#LUKS_PW}" -ge 8 ] || { echo "wizard gave no encryption passphrase (min 8 chars)."; exit 1; }
+  unset ARCH_STATION_LUKS_PW
+  python3 "$HERE/install/disk-layout.py" "$DISK" luks > "$DISK_JSON"
+  [ -s "$DISK_JSON" ] || { echo "disk-layout.py produced no layout for $DISK."; exit 1; }
 else
   mapfile -t DISKS < <(lsblk -dnpo NAME,TYPE,RM,TRAN | awk '$2 == "disk" && $3 == 0 && $4 != "usb" { print $1 }')
   [ "${#DISKS[@]}" -gt 0 ] || { echo "No internal disk found (lsblk)."; exit 1; }
@@ -84,6 +107,7 @@ json.dump(cfg, open(dst, "w"), indent=2)
 PY
 AI_ARGS=()
 [ -n "${ARCH_STATION_DISK_JSON:-}" ] && AI_ARGS+=(--silent)
+[ -n "$WIZARD" ] && AI_ARGS+=(--silent)   # the wizard already showed the summary
 
 (umask 077; LUKS_PW="$LUKS_PW" python3 - "$WORK/creds.json" "$HASH" <<'PY'
 import json, os, sys
@@ -97,13 +121,17 @@ PY
 )
 unset LUKS_PW
 
-cat <<MSG
+if [ -z "$WIZARD" ]; then
+  cat <<MSG
 
 ==> Starting archinstall with your pre-made config.
     Everything is pre-filled, including the disk (wiped, LUKS-encrypted ext4).
     Review "Disk configuration" if you like, then choose:  Install
 MSG
-read -r -p "Press Enter to continue..."
+  read -r -p "Press Enter to continue..."
+else
+  echo "==> archinstall: partitioning, encrypting and installing (output below)"
+fi
 
 archinstall --config "$WORK/config.json" --creds "$WORK/creds.json" "${AI_ARGS[@]}"
 rm -f "$WORK/creds.json"
@@ -136,15 +164,33 @@ if [ -n "$TARGET" ] && [ -d "$TARGET/home/dev" ]; then
     -exec sh -c 'for f; do [ "$(head -c2 "$f")" = "#!" ] && chmod 755 "$f"; done; true' _ {} +
   [ -d "$TARGET/home/dev/arch-station/personal" ] && chmod -R go-rwx "$TARGET/home/dev/arch-station/personal"
   echo "==> Bundle copied to /home/dev/arch-station on the new system."
+  # First graphical login opens the guided station setup (install/first-boot.sh) once.
+  # LightDM's Xsession sources ~/.xprofile. Not for VM test runs (no one at the screen).
+  if [ -z "${ARCH_STATION_DISK_JSON:-}" ] && [ ! -e "$TARGET/home/dev/.xprofile" ]; then
+    cat > "$TARGET/home/dev/.xprofile" <<'XP'
+# arch-station first-boot hook: opens the guided station setup at login until it succeeds.
+# Written by install/live-install.sh; install/first-boot.sh deletes this file when done.
+if [ ! -e "$HOME/.config/arch-station/first-boot-done" ] && [ -f "$HOME/arch-station/install/first-boot.sh" ]; then
+  for t in xterm xfce4-terminal alacritty kitty; do command -v "$t" >/dev/null && break; done
+  case "$t" in
+    xterm) (sleep 3; xterm -title "station setup" -geometry 150x45 -fa Monospace -fs 11 -e bash "$HOME/arch-station/install/first-boot.sh") & ;;
+    *)     (sleep 3; "$t" -e bash "$HOME/arch-station/install/first-boot.sh") & ;;
+  esac
+fi
+XP
+    chown 1000:1000 "$TARGET/home/dev/.xprofile"
+    echo "==> First login will open the guided station setup."
+  fi
 else
   echo "==> Could not find the mounted target. After reboot, copy the bundle off the stick:"
   echo "      sudo mount /dev/disk/by-label/ARCHSTATION /mnt && cp -r /mnt/arch-station ~ && sudo umount /mnt"
   echo "      chmod +x ~/arch-station/*.sh"
 fi
 
+[ -n "$WIZARD" ] && exit 0   # the wizard shows its own "installed, reboot?" screen
 cat <<MSG
 
-==> Done. Reboot, remove the stick, log in as 'dev' (i3 session), open a terminal (Super+Enter):
-      nmtui                       # connect Wi-Fi if needed
-      ~/arch-station/bootstrap.sh  # packages, dotfiles, secrets, tailnet, VPN
+==> Done. Reboot, remove the stick, log in as 'dev' (i3 session). The station setup window
+    opens by itself. If it doesn't, open a terminal (Super+Enter) and run:
+      bash ~/arch-station/install/first-boot.sh
 MSG

@@ -35,13 +35,18 @@ ok "gptfdisk, dosfstools, parted, curl"
 step "2/7  Repo"
 cd "$ROOT"
 if git rev-parse --git-dir >/dev/null 2>&1; then
-  git fetch -q 2>/dev/null || warn "could not reach GitHub (offline?)"
+  timeout 20 git fetch -q 2>/dev/null || warn "could not reach the git server (offline, or not on its tailnet?)"
   behind=$(git rev-list --count HEAD..@{u} 2>/dev/null || echo 0)
   [ "$behind" -gt 0 ] && { warn "$behind commit(s) on GitHub not pulled yet"; ask "git pull now?" Y && git pull -q --ff-only; }
   ok "on $(git rev-parse --abbrev-ref HEAD) @ $(git log -1 --format='%h %s' | cut -c1-60)"
 fi
-if ask "Capture this machine's current config into the repo first (tools/capture.sh)?" Y; then
-  tools/capture.sh | sed 's/^/    /'
+# Capture only makes sense on an arch-station itself; never pull another OS's config in.
+if [ -f /etc/arch-release ] && [ -f "$HOME/.config/arch-station/repo" ]; then
+  if ask "Capture this machine's current config into the repo first (tools/capture.sh)?" N; then
+    tools/capture.sh | sed 's/^/    /'
+  fi
+else
+  ok "not an arch-station machine: skipping capture (the stick gets the repo as committed)"
 fi
 if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
   warn "uncommitted changes (they WILL go onto the stick):"; git status --short | sed 's/^/      /' | head -15
@@ -138,8 +143,8 @@ cat <<MSG
 
 ${G}Done.${N} On the target machine:
   1. Firmware: Secure Boot OFF, boot the stick in UEFI mode, pick the Arch ISO in Ventoy.
-  2. Wi-Fi:    iwctl  ->  station wlan0 connect <SSID>
-  3. Install:  mkdir -p /root/usb && mount -o ro /dev/disk/by-label/ARCHSTATION /root/usb
-               bash /root/usb/arch-station/install/live-install.sh
-  4. Reboot, log in, then:  nmtui  and  ~/arch-station/bootstrap.sh
+  2. At the root prompt:  mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
+     (the Ventoy menu shows this line too). The guided installer does Wi-Fi, disk,
+     encryption and the install, then reboots.
+  3. Log in as dev: the station setup window opens by itself and runs bootstrap.sh.
 MSG

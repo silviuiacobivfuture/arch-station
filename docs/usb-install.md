@@ -42,45 +42,47 @@ Without the wizard: `tools/make-secrets.sh`, then `sudo install/prepare-stick.sh
 
 1. **Firmware** (F2 on Dell): Secure Boot **off**, boot mode **UEFI**. F12 = one-time boot
    menu, pick the USB stick.
-2. **Ventoy menu**: pick `archlinux-*.iso`, then the default boot entry.
-3. **Wi-Fi** (skip on Ethernet):
+2. **Ventoy menu**: pick `archlinux-*.iso` (the tip under it shows the next command), then
+   the default boot entry.
+3. **Start the guided installer** at the `root@archiso` prompt:
    ```
-   iwctl
-   station wlan0 connect <SSID>
-   exit
+   mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
    ```
-4. **Run the installer**:
-   ```
-   mkdir -p /root/usb && mount -o ro /dev/disk/by-label/ARCHSTATION /root/usb
-   bash /root/usb/arch-station/install/live-install.sh
-   ```
-   It asks for:
-   - a **hostname** (default `arch-station`),
-   - a **password** (user `dev`, sudo; root gets the same),
-   - the **disk** (internal drives only; type its name to confirm the wipe),
-   - a **disk encryption passphrase** (at least 8 characters). You type it at every boot,
-     before login. **If you lose it, the data is gone**: keep it in your password manager.
-
-   archinstall then opens with everything pre-filled: i3, lightdm, NetworkManager, PipeWire,
-   Bluetooth, power-profiles-daemon, systemd-boot, `linux` + `linux-lts`, zram,
-   Europe/Bucharest, US keyboard, and the disk: EFI `/boot` + ext4 `/` inside LUKS2.
-5. **In archinstall** just choose *Install*. **The whole drive is wiped.** No dual boot.
-   Afterwards the script checks the root partition really is LUKS-encrypted and warns if not.
-6. When it finishes: `reboot`, remove the stick. Each boot now stops at
+   Full-screen dialogs (whiptail) walk through every step; Esc goes back, nothing touches
+   a disk before the summary:
+   1. **Network**: if offline, scans Wi-Fi and lets you pick a network and type its password
+      (hidden networks too), or retry after plugging in a cable, or drop to a shell.
+   2. **Hostname** (default `arch-station`).
+   3. **Password** for user `dev` (sudo; root gets the same).
+   4. **Disk**: internal drives only, with size, model and what's on them now; erasing needs
+      a yes *and* the drive name typed in.
+   5. **Encryption passphrase** (8+ characters), with a loud warning: you type it at every boot,
+      before login, at the machine's own keyboard. **Lose it and the data is gone.**
+   6. **Summary**: everything in one screen. *Install* or *Quit*.
+   7. **Install**: archinstall runs unattended with: i3, lightdm, NetworkManager, PipeWire,
+      Bluetooth, power-profiles-daemon, systemd-boot, `linux` + `linux-lts`, zram,
+      Europe/Bucharest, US keyboard, and the disk: EFI `/boot` + ext4 `/` inside LUKS2.
+      **The whole drive is wiped.** No dual boot. Afterwards it checks the root partition
+      really is LUKS-encrypted, copies the repo to `~/arch-station`, and offers *Reboot now*.
+4. Remove the stick when the screen goes dark. Each boot now stops at
    `Enter passphrase for /dev/...` before the login screen.
+
+The plain prompt version is still there: `bash /s/arch-station/install/live-install.sh`.
 
 ## 3. First login
 
-Log in as `dev` (session: i3), `Super+Enter` for a terminal:
+Log in as `dev` (session: i3). A **station setup** window opens by itself
+(`install/first-boot.sh`, started once from `~/.xprofile`):
 
-```bash
-nmtui                          # Wi-Fi, if needed
-~/arch-station/bootstrap.sh    # 20-30 min
-```
+1. If offline, it opens `nmtui` to pick a Wi-Fi network.
+2. It runs `~/arch-station/bootstrap.sh` (20-30 min) with a log in `~/arch-station-setup.log`.
+3. Done: it removes its auto-start and offers to log out so i3, fonts and groups apply.
+   Failed: it says so; it opens again at the next login, or run
+   `bash ~/arch-station/install/first-boot.sh`.
 
 Bootstrap asks for your sudo password and the **secrets passphrase**, and, if your
 `personal/config.env` sets a tailnet server, prints a URL to approve the node
-(or pass `TS_AUTHKEY=...`). Then log out and back in once. Check the result:
+(or pass `TS_AUTHKEY=...`). Check the result:
 
 ```bash
 station verify       # every package, file, service and the firewall, PASS/FAIL
@@ -94,11 +96,12 @@ Steps: `packages aur flatpak vscode dotfiles system services desktop personal se
 | Problem | Fix |
 |---|---|
 | Stick not in the boot menu | Secure Boot off, UEFI mode (not Legacy/CSM); try another USB port |
-| `Not booted in UEFI mode` from live-install | reboot, pick the stick's **UEFI** entry in F12 |
-| `No internet` | `iwctl` as above; `ping archlinux.org`; on captive Wi-Fi use a phone hotspot |
-| `/dev/disk/by-label/ARCHSTATION` missing | `lsblk -f` and mount the small FAT32 partition by name, e.g. `/dev/sdb3` |
+| `Not booted in UEFI mode` from the installer | reboot, pick the stick's **UEFI** entry in F12 |
+| Wi-Fi network not listed / won't connect | *Try again*, or *[hidden]* and type the name; on captive Wi-Fi use a phone hotspot or a cable; *Open a shell* for `iwctl` by hand |
+| `LABEL=ARCHSTATION` mount fails | `lsblk -f` and mount the small FAT32 partition by name: `mount -m -o ro /dev/sdb3 /s` |
 | Wrong passphrase at boot | it re-asks; Caps Lock and the keyboard layout are US at that point |
-| archinstall fails on the disk | re-run `live-install.sh`; pick the internal drive (`nvme0n1`), never the stick |
+| archinstall fails on the disk | `bash /s/go` again; pick the internal drive (`nvme0n1`), never the stick |
+| Setup window didn't open after login | `bash ~/arch-station/install/first-boot.sh` in a terminal (Super+Enter) |
 | bootstrap fails mid-way | fix the cause (often network), re-run the same command: every step is safe to repeat |
 | wrong secrets passphrase | `station bootstrap secrets` to retry just that step |
 | new kernel won't boot | at the boot menu pick **Arch Linux (linux-lts)**, then `downgrade linux` |
