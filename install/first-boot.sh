@@ -51,8 +51,11 @@ echo "==> Station setup: bootstrap.sh (log: $LOG)"
 echo "    It will ask for your password (sudo). Don't close this window."
 echo
 sudo -v || { box "Password" "sudo needs your password to continue. Run this again:  bash ~/arch-station/install/first-boot.sh"; exit 1; }
+# Keep sudo's ticket fresh during the long run, so it asks once, not again mid-way.
+( while sleep 50; do sudo -n -v 2>/dev/null || exit; done ) & KEEP=$!
 bash "$HERE/bootstrap.sh" 2>&1 | tee "$LOG"
 rc=${PIPESTATUS[0]}
+kill "$KEEP" 2>/dev/null
 
 if [ "$rc" -eq 0 ]; then
   mkdir -p "$(dirname "$DONE")"; date -Is > "$DONE"; unhook

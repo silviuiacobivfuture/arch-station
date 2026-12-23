@@ -179,6 +179,13 @@ if [ ! -e "$HOME/.config/arch-station/first-boot-done" ] && [ -f "$HOME/arch-sta
 fi
 XP
     chown 1000:1000 "$TARGET/home/dev/.xprofile"
+    # Stock i3 config minus its first-run wizard, so no "generate a config?" popup covers the
+    # setup window. bootstrap.sh replaces it with the station's config (backing this one up).
+    if [ -f "$TARGET/etc/i3/config" ] && [ ! -e "$TARGET/home/dev/.config/i3/config" ]; then
+      install -d -o 1000 -g 1000 "$TARGET/home/dev/.config" "$TARGET/home/dev/.config/i3"
+      sed '/i3-config-wizard/d' "$TARGET/etc/i3/config" > "$TARGET/home/dev/.config/i3/config"
+      chown 1000:1000 "$TARGET/home/dev/.config/i3/config"
+    fi
     echo "==> First login will open the guided station setup."
   fi
 else

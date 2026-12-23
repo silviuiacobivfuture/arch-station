@@ -4,6 +4,7 @@
 #
 #   bash tools/stick-now.sh            # picks the only USB disk; refuses if there are 0 or 2+
 #   bash tools/stick-now.sh /dev/sdX   # or name it
+#   bash tools/stick-now.sh --refresh  # existing stick: only re-copy the repo (seconds, no wipe)
 #
 # Asks for your sudo password once. No Ubuntu ISO (set WITH_UBUNTU=1 to add it).
 # Also lets your user switch tailnets without sudo (tailscale --operator), if tailscale is there.
@@ -13,6 +14,8 @@ G=$'\033[1;32m' R=$'\033[1;31m' C=$'\033[1;36m' N=$'\033[0m'
 say() { printf '%s==> %s%s\n' "$C" "$*" "$N"; }
 die() { printf '%s✗ %s%s\n' "$R" "$*" "$N"; exit 1; }
 
+REFRESH=0
+[ "${1:-}" = --refresh ] && { REFRESH=1; shift; }
 DEV="${1:-}"
 if [ -z "$DEV" ]; then
   mapfile -t usb < <(lsblk -dpno NAME,TRAN | awk '$2=="usb"{print $1}')
@@ -22,7 +25,12 @@ fi
 [ "$(lsblk -dno TRAN "$DEV")" = usb ] || die "$DEV is not a USB disk, refusing"
 [ -z "$(git -C "$ROOT" status --porcelain)" ] || die "repo has uncommitted changes; they would land on the stick. Commit or discard first."
 
-say "stick: $DEV  ($(lsblk -dno SIZE,MODEL "$DEV" | xargs))  -> will be WIPED"
+if [ "$REFRESH" = 1 ]; then
+  lsblk -lnpo LABEL "$DEV" | grep -qx ARCHSTATION || die "$DEV has no ARCHSTATION partition: build it first (without --refresh)"
+  say "stick: $DEV  ($(lsblk -dno SIZE,MODEL "$DEV" | xargs))  -> refresh the repo only (no wipe)"
+else
+  say "stick: $DEV  ($(lsblk -dno SIZE,MODEL "$DEV" | xargs))  -> will be WIPED"
+fi
 say "repo:  $(git -C "$ROOT" log -1 --format='%h %s')"
 sudo -v || die "sudo needed to write the stick"
 
@@ -30,8 +38,9 @@ if command -v tailscale >/dev/null; then
   sudo tailscale set --operator="$USER" && say "tailscale: $USER can now switch tailnets without sudo"
 fi
 
-say "building (downloads Ventoy + Arch ISO first, then writes the stick; ~5-15 min)"
-sudo env SKIP_UBUNTU="$([ "${WITH_UBUNTU:-0}" = 1 ] && echo 0 || echo 1)" REFRESH=0 \
+[ "$REFRESH" = 1 ] && say "refreshing the repo on the stick" \
+  || say "building (downloads Ventoy + Arch ISO first, then writes the stick; ~5-15 min)"
+sudo env SKIP_UBUNTU="$([ "${WITH_UBUNTU:-0}" = 1 ] && echo 0 || echo 1)" REFRESH="$REFRESH" \
   CONFIRMED_DEV="$(basename "$DEV")" "$ROOT/install/prepare-stick.sh" "$DEV"
 
 say "checking what landed on the stick"
