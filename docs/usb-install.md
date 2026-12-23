@@ -1,6 +1,6 @@
 # Install a new machine from USB
 
-From a blank laptop to this exact station in about 45 minutes: 10 to build the stick,
+From a blank machine (64 GB+ drive) to this exact station in about 45 minutes: 10 to build the stick,
 10 for the base install, 20 to 30 for `bootstrap.sh`.
 
 ## What ends up on the stick

@@ -150,6 +150,12 @@ while :; do
     items+=("$d" "$size  ${model:-unknown model}  ${has:+(has: $has)}")
   done
   DISK=$(menu "4/7  Disk" "Install on which drive? (USB drives are never listed.)" "${items[@]}") || { quit_or_back; continue; }
+  # The full station (packages, AUR builds, flatpaks) needs ~40 GB; a 24 GB test disk filled up.
+  if [ "$(lsblk -bdno SIZE "$DISK")" -lt $((64 * 1024 * 1024 * 1024)) ]; then
+    ask "Small drive" "$DISK is only $(lsblk -dno SIZE "$DISK" | xargs). The full station needs about 40 GB once
+everything is installed, so under 64 GB it will likely run out of space during setup." \
+      --defaultno --yes-button "Use it anyway" --no-button "Pick another" || continue
+  fi
   detail=$(lsblk -o NAME,SIZE,FSTYPE,LABEL "$DISK" 2>/dev/null)
   ask "ERASE $DISK?" "EVERYTHING on this drive will be destroyed:\n\n$detail\n\nAll partitions, all operating systems, all files on it." \
       --defaultno --yes-button "Erase it" --no-button "Pick another" || continue
