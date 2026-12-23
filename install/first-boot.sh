@@ -11,6 +11,16 @@ LOG="$HOME/arch-station-setup.log"
 APP="arch-station setup"
 W=86; H=22
 
+# Inner mode, run inside script(1)'s terminal: sudo caches the password per terminal, so the
+# prompt and the keep-alive must live in the same terminal as bootstrap.sh itself.
+if [ "${1:-}" = --inner ]; then
+  sudo -v || exit 1
+  ( while sleep 50; do sudo -n -v 2>/dev/null || exit; done ) & KEEP=$!
+  bash "$HERE/bootstrap.sh"; rc=$?
+  kill "$KEEP" 2>/dev/null
+  exit "$rc"
+fi
+
 have_wt() { command -v whiptail >/dev/null; }
 box() { if have_wt; then whiptail --backtitle "$APP" --title "$1" --msgbox "$2" "$H" "$W"; else printf '\n== %s ==\n%b\n' "$1" "$2"; read -r -p "Enter to continue " _; fi; }
 ask() {  # ask title text yes-label no-label
@@ -48,19 +58,16 @@ done
 # --- bootstrap ---------------------------------------------------------------------------
 clear
 echo "==> Station setup: bootstrap.sh (log: $LOG)"
-echo "    It will ask for your password (sudo). Don't close this window."
+echo "    It asks for your password (sudo) once, right now. Don't close this window."
 echo
-sudo -v || { box "Password" "sudo needs your password to continue. Run this again:  bash ~/arch-station/install/first-boot.sh"; exit 1; }
 # No screen blanking / auto-lock while it runs (the stock i3 config locks after 10 min idle,
 # hiding this window). The station's own settings apply after the re-login at the end.
 xset s off -dpms 2>/dev/null || true
-# Keep sudo's ticket fresh during the long run, so it asks once, not again mid-way.
-( while sleep 50; do sudo -n -v 2>/dev/null || exit; done ) & KEEP=$!
 # `script` keeps a real terminal (so pacman/makepkg still draw progress bars; a plain
 # `| tee` makes them think nobody is watching) and records everything to the log.
-script -qefc "bash '$HERE/bootstrap.sh'" "$LOG"
+# --inner asks for sudo once and keeps the ticket fresh for the whole run.
+script -qefc "bash '$HERE/install/first-boot.sh' --inner" "$LOG"
 rc=$?
-kill "$KEEP" 2>/dev/null
 
 if [ "$rc" -eq 0 ]; then
   mkdir -p "$(dirname "$DONE")"; date -Is > "$DONE"; unhook
