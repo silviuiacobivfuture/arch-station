@@ -67,12 +67,24 @@ step_aur() {
   # Build on disk, not in /tmp: /tmp is RAM-backed with a per-user quota, and large
   # packages (google-cloud-cli) overflow it on machines with less memory.
   mkdir -p "$HOME/.cache"; tmp="$(mktemp -d -p "$HOME/.cache" aur-build.XXXXXX)"
+  # makepkg calls `sudo -k`, which drops the cached password: every package would ask again,
+  # and an unattended prompt times out mid-run. For this step only, plain sudo (user-level
+  # makepkg.conf, created here and removed after; an existing one is left alone).
+  local mkconf="$HOME/.config/pacman/makepkg.conf" own_conf=""
+  if [ ! -e "$mkconf" ]; then
+    mkdir -p "$(dirname "$mkconf")"
+    printf '%s\n' '# temporary, written by arch-station bootstrap step "aur"' 'PACMAN_AUTH=(sudo)' > "$mkconf"
+    own_conf=1
+  fi
+  local rc=0
   for p in "${pkgs[@]}"; do
     if pacman -Qq "$p" >/dev/null 2>&1; then echo "  $p already installed"; continue; fi
-    git clone --depth 1 "https://aur.archlinux.org/$p.git" "$tmp/$p"
-    (cd "$tmp/$p" && makepkg -si --noconfirm --needed -r)
+    git clone --depth 1 "https://aur.archlinux.org/$p.git" "$tmp/$p" \
+      && (cd "$tmp/$p" && makepkg -si --noconfirm --needed -r) || { rc=1; warn "AUR: $p failed"; }
   done
+  [ -n "$own_conf" ] && rm -f "$mkconf"
   rm -rf "$tmp"
+  return "$rc"
 }
 
 step_flatpak() {
