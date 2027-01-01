@@ -39,7 +39,8 @@ On the machine, `station` lists the repo commands.
 - **Input**: touchpad tap-to-click + natural scrolling (libinput), display layout menu for
   external screens.
 - **Security & maintenance**: LUKS full-disk encryption on fresh installs, nftables firewall
-  (inbound closed except replies, tailnet, mDNS, DHCP), `linux-lts` fallback kernel, weekly
+  (inbound closed except replies, tailnet, mDNS, DHCP; SSH and Sunshine answer private
+  networks and the tailnet only), `linux-lts` fallback kernel, weekly
   pacman cache cleanup, `arch-audit`, firmware updates (fwupd).
 - **Backups**: daily rsync snapshots of `~` to a machine of your choice, browsable folders,
   7 daily / 5 weekly / 12 monthly kept (`backup-home`).
@@ -54,6 +55,8 @@ On the machine, `station` lists the repo commands.
   offline wiki `wiki-search`, timeshift).
 - **Streaming client**: native Moonlight (`moonlight-qt`, keyboard grab works) with Intel
   VAAPI hardware decoding, frame pacing on, Wi-Fi power-save off to avoid stutter.
+- **Streaming host**: Sunshine (`sunshine-bin`) runs as a user service, so another machine
+  can stream this one with Moonlight. Its ports are open to private networks and the tailnet only.
 - **Microphone in streams** (`netmic`): your mic shows up on the streamed host as "Network
   Mic", only while a stream runs; encrypted, ~30-50 ms. See [docs/netmic.md](docs/netmic.md).
 
@@ -85,7 +88,7 @@ personal overlay.
 ## The `station` command
 
 `station` is the entry point to the repo from anywhere. It finds the repo through
-`$ARCH_STATION`, `~/.config/arch-station/repo` (written by bootstrap), `~/arch-station` or
+`$STATION_REPO`, `$ARCH_STATION`, `~/.config/station/repo` (written by bootstrap), `~/arch-station` or
 `~/Documents/system`.
 
 | Command | What it does |
@@ -100,6 +103,9 @@ personal overlay.
 | `station status` | `git status` and the last 5 commits |
 | `station path` | print the repo path, e.g. `cd "$(station path)"` |
 | `station docs` | read `docs/good-to-know.md` in the terminal |
+| `station profiles` | list the machine profiles in `~/.config/station/profiles.conf` (one `name=/path/to/repo` per line) |
+| `station -p <profile> <command>` | run a command against another profile's repo, e.g. `station -p desk stick` |
+| `station vm-test open` | boot the VM of the last test again, to try it by hand |
 
 ## Desktop commands
 
@@ -169,25 +175,20 @@ Run from the repo root. Each script also explains itself in its header comment.
    The wizard checks tools, offers to capture and commit this machine's config, rebuilds the
    encrypted secrets if they are older than your keys / VPN / Moonlight pairing, lists USB
    sticks (internal disks are never offered), then either **refreshes** an existing stick in
-   seconds or does a **full build** (wipe, Ventoy, sha256-verified Arch ISO, optional Ubuntu
-   ISO, repo + personal overlay). It can boot the finished stick in a VM.
+   seconds or does a **full build** (wipe, Ventoy, the pinned Arch ISO, optional Ubuntu
+   ISO, repo + encrypted personal archive). It can boot the finished stick in a VM.
    Or run `claude` in the repo and type `/make-stick`.
 2. **On the target machine** (F2: Secure Boot off, UEFI mode; F12: boot the stick, pick the Arch ISO):
    ```bash
-   iwctl                                     # Wi-Fi: station wlan0 connect <SSID>
-   mkdir -p /root/usb && mount -o ro /dev/disk/by-label/ARCHSTATION /root/usb
-   bash /root/usb/arch-station/install/live-install.sh
+   mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
    ```
-   It asks for a hostname, a password (user `dev`, root gets the same), the **disk** (type its
-   name to confirm the wipe) and a **disk encryption passphrase** (asked at every boot; lose it
-   and the data is gone). archinstall opens fully pre-filled: choose *Install*. The script then
-   checks the disk really is encrypted.
-3. **First login** (i3 session), `Super+Enter`:
-   ```bash
-   nmtui                          # Wi-Fi
-   ~/arch-station/bootstrap.sh    # 20-30 min; asks for sudo and the secrets passphrase
-   ```
-   Log out and back in once, then `station verify`.
+   The guided installer asks for the network, hostname, time zone, keyboard, user name and
+   password, the **disk** (type its name to confirm the wipe) and a **disk encryption
+   passphrase** (asked at every boot; lose it and the data is gone). It shows a summary, and
+   only then installs. It checks that the disk is encrypted, then offers to reboot.
+3. **First login** (i3 session): the station setup window opens by itself and runs
+   `bootstrap.sh` (20-30 min; asks for sudo and the secrets passphrase). If it does not open:
+   `bash ~/arch-station/install/first-boot.sh`. Log out and back in once, then `station verify`.
 
 Full walkthrough and troubleshooting: [docs/usb-install.md](docs/usb-install.md).
 
@@ -205,8 +206,8 @@ Full walkthrough and troubleshooting: [docs/usb-install.md](docs/usb-install.md)
 | `system` | `system/` → `/` (files in `system.list`: power, firewall, Wi-Fi, touchpad) |
 | `services` | enable units in `services.txt` (`user:` prefix = `systemctl --user`) |
 | `desktop` | dark mode, fonts, terminal settings, SSH agent |
+| `secrets` | decrypt `personal/secrets.tar.gpg` (asks for its passphrase); restores the overlay from it when the stick carried only the archive |
 | `personal` | `personal/home` → `~`, `personal/system` → `/` |
-| `secrets` | decrypt `personal/secrets.tar.gpg` (asks for its passphrase) |
 | `vpn` | split-tunnel VPN configs (networks from `personal/config.env`) |
 | `tailnet` | join the tailnet if `TAILNET_LOGIN_SERVER` is set |
 | `finish` | summary |
@@ -217,7 +218,7 @@ Files that would be overwritten and differ are saved to
 ### On an existing Arch install
 
 ```bash
-gh repo clone ivfuture/arch-station ~/arch-station
+gh repo clone silviuiacobivfuture/arch-station ~/arch-station
 ~/arch-station/bootstrap.sh
 ```
 
@@ -276,8 +277,11 @@ personal/
 └── secrets.tar.gpg  # SSH keys, VPN configs, Moonlight pairing (station secrets)
 ```
 
-The stick carries `personal/`, so a stick-built machine ends up identical to the original
-while git only ever sees the generic part. Details: [personal.example/README.md](personal.example/README.md).
+`station secrets` seals the overlay inside `secrets.tar.gpg`, next to the keys. The stick then
+carries that one encrypted file and nothing personal in clear; bootstrap's `secrets` step
+restores the overlay on the new machine. Edit the overlay, then run `station secrets` again
+before you build a stick (the stick build refuses a stale archive). A stick-built machine ends
+up identical to the original while git only ever sees the generic part. Details: [personal.example/README.md](personal.example/README.md).
 
 ### Backups
 
@@ -351,12 +355,18 @@ cache/                # downloaded ISOs (gitignored)
 
 ## Notes
 
+- The install stick uses the Arch ISO and Ventoy versions pinned in `install/versions.env`
+  (checksums in the repo). `station vm-test` runs the same ISO. Bump both there, test, then build.
+- Every install adds a boot entry "Arch Linux (safe graphics)" (`nomodeset`): pick it when the
+  screen stays black after the boot menu. Secure Boot must stay off (no signed boot chain).
 - Tuned on a Dell Latitude 5421 (i5-11500H, Intel graphics). The power rules are generic;
   `pcie_aspm powersupersave` is safe on most laptops but is the first thing to revert if a
   device misbehaves (`system/etc/tmpfiles.d/pcie-aspm.conf`).
 - Docker is installed but not enabled: `sudo systemctl start docker` when needed.
 - The firewall uses its own `inet filter` table and never flushes the whole ruleset, so
-  Tailscale's rules are left alone. To accept SSH, uncomment the line in `system/etc/nftables.conf`.
+  Tailscale's rules are left alone. SSH (`sshd` is enabled) and Sunshine are accepted from private
+  address ranges and the tailnet; to open SSH to every network, move its line from the `trusted`
+  chain to `input` in `system/etc/nftables.conf`.
 - Battery charge limit (`system/etc/tmpfiles.d/battery-charge-limit.conf`): charges to 80%,
   resumes below 75%. For one full charge before a trip:
   `echo Standard | sudo tee /sys/class/power_supply/BAT0/charge_types` (the next boot restores the limit).

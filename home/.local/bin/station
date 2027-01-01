@@ -7,9 +7,11 @@
 #
 # Profiles: ~/.config/station/profiles.conf, one "name=/path/to/repo" per line (a personal
 # file: profile names and paths are yours, not the repo's).
-# This machine's repo: $STATION_REPO / $ARCH_STATION, else ~/.config/station/repo or the older
-# ~/.config/arch-station/repo (both written by bootstrap.sh), else ~/arch-station or
-# ~/Documents/system.
+# This machine's repo: $STATION_REPO / $ARCH_STATION, else ~/.config/station/repo (written by
+# bootstrap.sh; machines set up before 2027 have ~/.config/arch-station/repo), else
+# ~/arch-station or ~/Documents/system.
+# This machine's profile name: ~/.config/station/profile (bootstrap.sh writes it from
+# STATION_PROFILE in personal/config.env), else the repo folder's name.
 PROFILES="$HOME/.config/station/profiles.conf"
 profile_repo() { awk -F= -v p="$1" '$1==p { sub(/^[^=]*=/, ""); print; exit }' "$PROFILES" 2>/dev/null; }
 

@@ -2,12 +2,16 @@
 # Run on the source machine in a real terminal (gpg asks for a passphrase; sudo is needed to
 # read /etc/openvpn/client). Produces personal/secrets.tar.gpg — AES256,
 # symmetric, passphrase only. bootstrap.sh on the laptop decrypts and installs it.
+# The archive also holds the personal/ overlay itself (config.env, lists, home/, system/), so
+# the USB stick carries one encrypted file and nothing personal in clear (install/prepare-stick.sh).
 #
 # Edit SECRET_PATHS to drop anything you don't want on the laptop.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT="$HERE/../personal/secrets.tar.gpg"; mkdir -p "$(dirname "$OUT")"
+ROOT="$(cd "$HERE/.." && pwd)"
+OUT="$ROOT/personal/secrets.tar.gpg"; mkdir -p "$(dirname "$OUT")"
+SEALED="$ROOT/personal/.overlay-sealed"   # tells prepare-stick.sh the archive holds the overlay
 
 SECRET_PATHS=(
   "home/$USER/.ssh"                    # all keys + known_hosts + authorized_keys
@@ -18,13 +22,18 @@ SECRET_PATHS=(
 
 echo "Will encrypt into $OUT:"
 printf '  /%s\n' "${SECRET_PATHS[@]}"
+echo "  $ROOT/personal/  (the overlay, without the archive itself)"
 sudo -v
 
 # tar runs as root (to read /etc/openvpn/client), gpg runs as you (your pinentry).
-sudo tar -C / --exclude="home/$USER/.ssh/known_hosts.old" -cpf - "${SECRET_PATHS[@]}" \
+rm -f "$SEALED"
+sudo tar --exclude="home/$USER/.ssh/known_hosts.old" \
+         --exclude='personal/secrets.tar.gpg*' --exclude='personal/.overlay-sealed' \
+         -cpf - -C / "${SECRET_PATHS[@]}" -C "$ROOT" personal \
   | gpg --symmetric --cipher-algo AES256 --pinentry-mode loopback --output "$OUT.tmp"
 mv -f "$OUT.tmp" "$OUT"
 chmod 600 "$OUT"
+date -Is > "$SEALED"
 
 echo "Wrote $OUT ($(du -h "$OUT" | cut -f1)). Contents:"
 gpg --quiet --pinentry-mode loopback --decrypt "$OUT" | tar -tvf - | awk '{print "  "$6}'

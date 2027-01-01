@@ -11,6 +11,8 @@
 # wiped, EFI /boot + ext4 / encrypted with LUKS (passphrase asked at every boot).
 # Answers can come pre-filled from the wizard (then archinstall runs --silent):
 #   ARCH_STATION_HOST, ARCH_STATION_PW_HASH (sha512-crypt), ARCH_STATION_DISK, ARCH_STATION_LUKS_PW
+# Optional, wizard or by hand (defaults in brackets):
+#   ARCH_STATION_USER [dev], ARCH_STATION_TZ [archinstall.json], ARCH_STATION_KEYMAP [archinstall.json]
 # Otherwise it asks, and in the archinstall menu you only review and choose "Install".
 set -euo pipefail
 
@@ -34,6 +36,11 @@ if ! curl -fsI -m 10 https://geo.mirror.pkgbuild.com >/dev/null 2>&1; then
   exit 1
 fi
 
+U="${ARCH_STATION_USER:-dev}"
+[[ "$U" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "ARCH_STATION_USER='$U' is not a valid user name."; exit 1; }
+TZ_NAME="${ARCH_STATION_TZ:-}"; KEYMAP="${ARCH_STATION_KEYMAP:-}"
+[ -z "$TZ_NAME" ] || [ -f "/usr/share/zoneinfo/$TZ_NAME" ] || { echo "ARCH_STATION_TZ='$TZ_NAME' is not a time zone."; exit 1; }
+
 WIZARD=""; [ -n "${ARCH_STATION_DISK:-}" ] && WIZARD=1   # answers pre-filled by install/wizard.sh
 
 HOST="${ARCH_STATION_HOST:-}"
@@ -46,7 +53,7 @@ if [ -n "${ARCH_STATION_PW_HASH:-}" ]; then
   HASH="$ARCH_STATION_PW_HASH"
 else
   while :; do
-    read -r -s -p "Password for user 'dev' (also used for root): " P1; echo
+    read -r -s -p "Password for user '$U' (also used for root): " P1; echo
     read -r -s -p "Repeat: " P2; echo
     [ -n "$P1" ] && [ "$P1" = "$P2" ] && break
     echo "Empty or mismatch, try again."
@@ -97,11 +104,15 @@ fi
 
 # Test hook (VM runs only): ARCH_STATION_DISK_JSON=<file with a disk_config> replaces the disk
 # questions (no encryption) and makes archinstall run --silent. Never set it on the real laptop.
-python3 - "$CFG_SRC" "$WORK/config.json" "$HOST" "$DISK_JSON" <<'PY'
+python3 - "$CFG_SRC" "$WORK/config.json" "$HOST" "$DISK_JSON" "$TZ_NAME" "$KEYMAP" <<'PY'
 import json, sys
-src, dst, host, disk = sys.argv[1:]
+src, dst, host, disk, tz, keymap = sys.argv[1:]
 cfg = json.load(open(src))
 cfg["hostname"] = host
+if tz:
+    cfg["timezone"] = tz
+if keymap:
+    cfg["locale_config"]["kb_layout"] = keymap
 cfg["disk_config"] = json.load(open(disk))
 json.dump(cfg, open(dst, "w"), indent=2)
 PY
@@ -109,10 +120,10 @@ AI_ARGS=()
 [ -n "${ARCH_STATION_DISK_JSON:-}" ] && AI_ARGS+=(--silent)
 [ -n "$WIZARD" ] && AI_ARGS+=(--silent)   # the wizard already showed the summary
 
-(umask 077; LUKS_PW="$LUKS_PW" python3 - "$WORK/creds.json" "$HASH" <<'PY'
+(umask 077; LUKS_PW="$LUKS_PW" python3 - "$WORK/creds.json" "$HASH" "$U" <<'PY'
 import json, os, sys
-dst, h = sys.argv[1:]
-creds = {"users": [{"username": "dev", "enc_password": h, "sudo": True, "groups": ["wheel"]}],
+dst, h, user = sys.argv[1:]
+creds = {"users": [{"username": user, "enc_password": h, "sudo": True, "groups": ["wheel"]}],
          "root_enc_password": h}
 if os.environ.get("LUKS_PW"):
     creds["encryption_password"] = os.environ["LUKS_PW"]   # read by archinstall for disk_encryption
@@ -151,23 +162,49 @@ TARGET=""
 for m in /mnt /mnt/archinstall; do
   [ -f "$m/etc/arch-release" ] && { TARGET="$m"; break; }
 done
-if [ -n "$TARGET" ] && [ -d "$TARGET/home/dev" ]; then
-  cp -a "$HERE" "$TARGET/home/dev/arch-station"
-  chown -R 1000:1000 "$TARGET/home/dev/arch-station"
+
+# First-boot hardening: two known causes of a black screen after the reboot.
+if [ -n "$TARGET" ]; then
+  # 1. LightDM can start before the graphics driver is ready (fast NVMe): it then shows
+  #    nothing. With this setting it waits for a graphical seat.
+  if [ -f "$TARGET/etc/lightdm/lightdm.conf" ]; then
+    sed -i -E 's/^#?logind-check-graphical=.*/logind-check-graphical=true/' "$TARGET/etc/lightdm/lightdm.conf"
+  fi
+  # 2. A graphics driver that fails at kernel mode-setting blanks the screen before the disk
+  #    passphrase prompt. A second boot entry without mode-setting always shows the console.
+  E="$TARGET/boot/loader/entries"
+  if [ -d "$E" ]; then
+    SRC="$(grep -lE '^linux .*vmlinuz-linux-lts' "$E"/*.conf 2>/dev/null | grep -v fallback | head -1 || true)"
+    [ -n "$SRC" ] || SRC="$(find "$E" -maxdepth 1 -name '*.conf' ! -name '*fallback*' | sort | head -1)"
+    if [ -n "$SRC" ] && [ ! -e "$E/safe-graphics.conf" ]; then
+      sed -E 's/^title .*/title Arch Linux (safe graphics: pick this if the screen stays black)/; s/^(options .*)$/\1 nomodeset/' \
+        "$SRC" > "$E/safe-graphics.conf"
+      echo "==> Boot menu: added 'safe graphics' (no kernel mode-setting)."
+    fi
+    L="$TARGET/boot/loader/loader.conf"   # the menu must stay visible long enough to pick it
+    if ! grep -qE '^timeout +[1-9]' "$L" 2>/dev/null; then
+      { grep -vE '^timeout' "$L" 2>/dev/null || true; echo "timeout 5"; } > "$L.new" && mv "$L.new" "$L"
+    fi
+  fi
+fi
+
+if [ -n "$TARGET" ] && [ -d "$TARGET/home/$U" ]; then
+  cp -a "$HERE" "$TARGET/home/$U/arch-station"
+  chown -R 1000:1000 "$TARGET/home/$U/arch-station"
   # exFAT on the stick has no real permission bits — normalise them.
-  find "$TARGET/home/dev/arch-station" -type d -exec chmod 755 {} +
-  find "$TARGET/home/dev/arch-station" -type f -exec chmod 644 {} +
-  chmod 755 "$TARGET"/home/dev/arch-station/*.sh "$TARGET"/home/dev/arch-station/install/*.sh "$TARGET"/home/dev/arch-station/tools/*.sh "$TARGET"/home/dev/arch-station/tools/hooks/*
-  find "$TARGET/home/dev/arch-station" -path "*/.local/bin/*" -type f -exec chmod 755 {} +
+  find "$TARGET/home/$U/arch-station" -type d -exec chmod 755 {} +
+  find "$TARGET/home/$U/arch-station" -type f -exec chmod 644 {} +
+  chmod 755 "$TARGET"/home/"$U"/arch-station/*.sh "$TARGET"/home/"$U"/arch-station/install/*.sh "$TARGET"/home/"$U"/arch-station/tools/*.sh "$TARGET"/home/"$U"/arch-station/tools/hooks/*
+  find "$TARGET/home/$U/arch-station" -path "*/.local/bin/*" -type f -exec chmod 755 {} +
   # Any other script (shebang), e.g. ~/.fehbg, which i3 runs at login to set the wallpaper
-  find "$TARGET/home/dev/arch-station" -path "*/.git" -prune -o -type f -size -1024k \
+  find "$TARGET/home/$U/arch-station" -path "*/.git" -prune -o -type f -size -1024k \
     -exec sh -c 'for f; do [ "$(head -c2 "$f")" = "#!" ] && chmod 755 "$f"; done; true' _ {} +
-  [ -d "$TARGET/home/dev/arch-station/personal" ] && chmod -R go-rwx "$TARGET/home/dev/arch-station/personal"
-  echo "==> Bundle copied to /home/dev/arch-station on the new system."
+  [ -d "$TARGET/home/$U/arch-station/personal" ] && chmod -R go-rwx "$TARGET/home/$U/arch-station/personal"
+  echo "==> Bundle copied to /home/$U/arch-station on the new system."
   # First graphical login opens the guided station setup (install/first-boot.sh) once.
   # LightDM's Xsession sources ~/.xprofile. Not for VM test runs (no one at the screen).
-  if [ -z "${ARCH_STATION_DISK_JSON:-}" ] && [ ! -e "$TARGET/home/dev/.xprofile" ]; then
-    cat > "$TARGET/home/dev/.xprofile" <<'XP'
+  if [ -z "${ARCH_STATION_DISK_JSON:-}" ] && [ ! -e "$TARGET/home/$U/.xprofile" ]; then
+    cat > "$TARGET/home/$U/.xprofile" <<'XP'
 # arch-station first-boot hook: opens the guided station setup at login until it succeeds.
 # Written by install/live-install.sh; install/first-boot.sh deletes this file when done.
 if [ ! -e "$HOME/.config/arch-station/first-boot-done" ] && [ -f "$HOME/arch-station/install/first-boot.sh" ]; then
@@ -178,13 +215,13 @@ if [ ! -e "$HOME/.config/arch-station/first-boot-done" ] && [ -f "$HOME/arch-sta
   esac
 fi
 XP
-    chown 1000:1000 "$TARGET/home/dev/.xprofile"
+    chown 1000:1000 "$TARGET/home/$U/.xprofile"
     # Stock i3 config minus its first-run wizard, so no "generate a config?" popup covers the
     # setup window. bootstrap.sh replaces it with the station's config (backing this one up).
-    if [ -f "$TARGET/etc/i3/config" ] && [ ! -e "$TARGET/home/dev/.config/i3/config" ]; then
-      install -d -o 1000 -g 1000 "$TARGET/home/dev/.config" "$TARGET/home/dev/.config/i3"
-      sed '/i3-config-wizard/d' "$TARGET/etc/i3/config" > "$TARGET/home/dev/.config/i3/config"
-      chown 1000:1000 "$TARGET/home/dev/.config/i3/config"
+    if [ -f "$TARGET/etc/i3/config" ] && [ ! -e "$TARGET/home/$U/.config/i3/config" ]; then
+      install -d -o 1000 -g 1000 "$TARGET/home/$U/.config" "$TARGET/home/$U/.config/i3"
+      sed '/i3-config-wizard/d' "$TARGET/etc/i3/config" > "$TARGET/home/$U/.config/i3/config"
+      chown 1000:1000 "$TARGET/home/$U/.config/i3/config"
     fi
     echo "==> First login will open the guided station setup."
   fi
@@ -197,7 +234,7 @@ fi
 [ -n "$WIZARD" ] && exit 0   # the wizard shows its own "installed, reboot?" screen
 cat <<MSG
 
-==> Done. Reboot, remove the stick, log in as 'dev' (i3 session). The station setup window
+==> Done. Reboot, remove the stick, log in as '$U' (i3 session). The station setup window
     opens by itself. If it doesn't, open a terminal (Super+Enter) and run:
       bash ~/arch-station/install/first-boot.sh
 MSG

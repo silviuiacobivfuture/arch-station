@@ -12,7 +12,7 @@ personal/
 ├── system.list           # personal files under / (e.g. a sudoers rule, a VPN toggle script)
 ├── system/
 ├── services.txt          # units to enable from those files, same format as ../services.txt
-└── secrets.tar.gpg       # SSH keys, VPN configs: built by tools/make-secrets.sh (gpg, passphrase)
+└── secrets.tar.gpg       # SSH keys, VPN configs AND this overlay: built by tools/make-secrets.sh (gpg, passphrase)
 ```
 
 Hooks the generic config leaves open for this layer:
@@ -23,5 +23,7 @@ Hooks the generic config leaves open for this layer:
 | `~/.bashrc` | `~/.bashrc.local` (private aliases, env) |
 | `~/.config/git/config` | identity comes from `~/.gitconfig` (personal) |
 
-`install/prepare-stick.sh` copies the whole repo *including* `personal/` onto the stick, so a
-stick-built machine ends up identical to the original, while git only ever sees the generic part.
+`tools/make-secrets.sh` seals this overlay inside `secrets.tar.gpg`. `install/prepare-stick.sh`
+then copies only that encrypted archive onto the stick, and bootstrap restores the overlay from
+it. A stick-built machine ends up identical to the original, while git only ever sees the
+generic part and the stick holds nothing personal in clear.

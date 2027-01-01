@@ -7,7 +7,8 @@ installed from a USB stick. The user's own machine is the source of truth. The r
 - `home.list` + `home/`: files under `~`. `system.list` + `system/`: files under `/`.
 - `packages/{pacman,aur,flatpak}.txt`: **one package per line**; bootstrap reads the first word of each line.
 - `services.txt`: units to enable; a `user:` prefix means a `--user` unit.
-- `bootstrap.sh`: re-runnable steps. `install/`: USB stick and archinstall. `tools/`: capture, check-clean, secrets, VM test.
+- `bootstrap.sh`: re-runnable steps. `install/`: USB stick and archinstall; `install/versions.env`
+  pins the Arch ISO and Ventoy (one download path: `install/iso.sh`). `tools/`: capture, check-clean, secrets, VM test.
 - `config/moonlight.ini`: Moonlight stream settings only. `docs/`: user-facing guides.
 - `docs/cheatsheet.md` is generated from `home/.config/toolbox-cheatsheet/sheet.txt` by
   `tools/render-cheatsheet.py`. Edit the sheet, not the generated file.

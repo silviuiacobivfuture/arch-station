@@ -37,11 +37,11 @@ cd "$ROOT"
 if git rev-parse --git-dir >/dev/null 2>&1; then
   timeout 20 git fetch -q 2>/dev/null || warn "could not reach the git server (offline, or not on its tailnet?)"
   behind=$(git rev-list --count HEAD..@{u} 2>/dev/null || echo 0)
-  [ "$behind" -gt 0 ] && { warn "$behind commit(s) on GitHub not pulled yet"; ask "git pull now?" Y && git pull -q --ff-only; }
+  [ "$behind" -gt 0 ] && { warn "$behind commit(s) on the git server not pulled yet"; ask "git pull now?" Y && git pull -q --ff-only; }
   ok "on $(git rev-parse --abbrev-ref HEAD) @ $(git log -1 --format='%h %s' | cut -c1-60)"
 fi
 # Capture only makes sense on an arch-station itself; never pull another OS's config in.
-if [ -f /etc/arch-release ] && [ -f "$HOME/.config/arch-station/repo" ]; then
+if [ -f /etc/arch-release ] && { [ -f "$HOME/.config/station/repo" ] || [ -f "$HOME/.config/arch-station/repo" ]; }; then
   if ask "Capture this machine's current config into the repo first (tools/capture.sh)?" N; then
     tools/capture.sh | sed 's/^/    /'
   fi
@@ -65,10 +65,12 @@ if [ -d "$ROOT/personal" ]; then
     warn "no secrets.tar.gpg: SSH keys, VPN configs and Moonlight pairing would NOT be on the stick"
     ask "Create it now (tools/make-secrets.sh, asks sudo + a new passphrase)?" Y && tools/make-secrets.sh
   else
-    newer=$(find "$HOME/.ssh" /etc/openvpn/client "$MC" -newer "$S" -type f 2>/dev/null | head -3 || true)
+    newer=$( { find "$HOME/.ssh" /etc/openvpn/client "$MC" -newer "$S" -type f 2>/dev/null
+               find "$ROOT/personal" -newer "$S" -type f ! -name 'secrets.tar.gpg*' ! -name '.overlay-sealed' 2>/dev/null
+               [ -f "$ROOT/personal/.overlay-sealed" ] || echo "the overlay is not sealed in the archive yet"; } | head -3 || true)
     age_d=$(( ( $(date +%s) - $(date -r "$S" +%s) ) / 86400 ))
     ok "secrets.tar.gpg from $(date -r "$S" +%F) (${age_d} days old)"
-    [ -n "$newer" ] && warn "keys/VPN/Moonlight changed since then, e.g. ${newer//$'\n'/, }"
+    [ -n "$newer" ] && warn "keys/VPN/Moonlight/overlay changed since then, e.g. ${newer//$'\n'/, }"
     if ask "Rebuild secrets now so the stick has the latest (asks sudo + passphrase)?" "$([ -n "$newer" ] && echo Y || echo N)"; then
       tools/make-secrets.sh
     fi

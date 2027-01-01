@@ -4,7 +4,8 @@
 #
 #   mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
 #
-# Asks everything up front (network, hostname, password, disk, encryption), shows a
+# Asks everything up front (network, hostname, time zone, keyboard, user, password, disk,
+# encryption), shows a
 # summary, and only then runs install/live-install.sh unattended with those answers.
 # Nothing touches a disk before the summary is confirmed. Without whiptail it falls back
 # to live-install.sh's plain prompts.
@@ -47,8 +48,8 @@ noansi() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'; }
 box "Welcome" "This installs the arch-station: Arch Linux + i3, set up like the station.
 
   1. Network        Wi-Fi or cable
-  2. Hostname       the machine's name
-  3. Password       for user 'dev' (sudo; root gets the same)
+  2. Machine        its name, time zone and keyboard
+  3. User           your user name and password (sudo; root gets the same)
   4. Disk           the internal drive to install on (it gets ERASED)
   5. Encryption     disk passphrase, asked at every boot
   6. Summary        nothing is written before you confirm here
@@ -126,9 +127,34 @@ while :; do
   HOST=arch-station
 done
 
-# --- 3. password ---------------------------------------------------------------------
+# Time zone and keyboard: the defaults are the ones in install/archinstall.json.
+cfg_default() { python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["timezone"] if sys.argv[2]=="tz" else c["locale_config"]["kb_layout"])' "$HERE/install/archinstall.json" "$1"; }
+TZ_NAME="$(cfg_default tz)"
 while :; do
-  P1=$(secret "3/7  Password" "Password for user 'dev' (sudo). Root gets the same password.") || { quit_or_back; continue; }
+  TZ_NAME=$(input "2/7  Time zone" "Time zone, as Region/City (for example Europe/Bucharest, Europe/London, America/New_York):" "$TZ_NAME") || { quit_or_back; continue; }
+  [ -n "$TZ_NAME" ] && [ -f "/usr/share/zoneinfo/$TZ_NAME" ] && break
+  box "Time zone" "'$TZ_NAME' is not a time zone this system knows. Examples: Europe/Bucharest, Europe/Berlin, UTC."
+  TZ_NAME="$(cfg_default tz)"
+done
+KEYMAP="$(cfg_default kb)"
+while :; do
+  KEYMAP=$(input "2/7  Keyboard" "Keyboard layout (us, uk, de, fr, ro, es, it ...). The disk passphrase is typed with this layout too." "$KEYMAP") || { quit_or_back; continue; }
+  localectl list-keymaps 2>/dev/null | grep -qx "$KEYMAP" && break
+  box "Keyboard" "'$KEYMAP' is not a keyboard layout this system knows (see: localectl list-keymaps)."
+  KEYMAP="$(cfg_default kb)"
+done
+loadkeys "$KEYMAP" 2>/dev/null || true   # the passwords below are typed with the chosen layout
+
+# --- 3. user + password --------------------------------------------------------------
+USERNAME=dev
+while :; do
+  USERNAME=$(input "3/7  User" "Your user name (lowercase letters, digits, dash, underscore):" "$USERNAME") || { quit_or_back; USERNAME=dev; continue; }
+  [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && [ "$USERNAME" != root ] && break
+  box "User" "'$USERNAME' is not a valid user name."
+  USERNAME=dev
+done
+while :; do
+  P1=$(secret "3/7  Password" "Password for user '$USERNAME' (sudo). Root gets the same password.") || { quit_or_back; continue; }
   P2=$(secret "3/7  Password" "Type the same password again.") || { quit_or_back; continue; }
   if [ -z "$P1" ]; then box "Password" "The password can't be empty."
   elif [ "$P1" != "$P2" ]; then box "Password" "The two passwords don't match. Try again."
@@ -185,13 +211,13 @@ LUKS="$L1"; unset L1 L2
 ask "6/7  Summary" "Ready to install. Last chance to stop: nothing has been written yet.
 
   Hostname     $HOST
-  User         dev  (sudo; root has the same password)
+  User         $USERNAME  (sudo; root has the same password)
   Drive        $DISK  $(lsblk -dno SIZE,MODEL "$DISK" | xargs)  ->  ERASED
   Layout       EFI /boot + encrypted ext4 /  (LUKS)
   System       Arch Linux, i3, NetworkManager, PipeWire, systemd-boot
-  Time zone    Europe/Bucharest, keyboard US
+  Time zone    $TZ_NAME, keyboard $KEYMAP
 
-After the install: reboot, remove the stick, log in as 'dev'. A setup window opens
+After the install: reboot, remove the stick, log in as '$USERNAME'. A setup window opens
 by itself and installs the rest of the station (about 20-30 min)." \
   --yes-button "Install" --no-button "Quit" || { clear; echo "Stopped before installing. Nothing was changed."; exit 1; }
 
@@ -199,12 +225,13 @@ by itself and installs the rest of the station (about 20-30 min)." \
 clear
 echo "==> 7/7  Installing on $DISK as '$HOST'. This takes about 10 minutes."
 ARCH_STATION_HOST="$HOST" ARCH_STATION_PW_HASH="$PW_HASH" ARCH_STATION_DISK="$DISK" ARCH_STATION_LUKS_PW="$LUKS" \
+ARCH_STATION_USER="$USERNAME" ARCH_STATION_TZ="$TZ_NAME" ARCH_STATION_KEYMAP="$KEYMAP" \
   bash "$HERE/install/live-install.sh"
 rc=$?
 unset LUKS PW_HASH
 
 if [ "$rc" -eq 0 ]; then
-  if ask "Installed" "The base system is installed on $DISK.\n\nNext:\n  1. Reboot and REMOVE THE STICK when the screen goes dark.\n  2. Type the disk passphrase.\n  3. Log in as 'dev'. The station setup window opens by itself." \
+  if ask "Installed" "The base system is installed on $DISK.\n\nNext:\n  1. Reboot and REMOVE THE STICK when the screen goes dark.\n  2. Type the disk passphrase.\n  3. Log in as '$USERNAME'. The station setup window opens by itself.\n\nIf the screen stays black after the reboot: restart, and in the boot menu\npick 'Arch Linux (safe graphics ...)'." \
        --yes-button "Reboot now" --no-button "Stay here"; then
     clear; umount -R /mnt 2>/dev/null; reboot
   fi

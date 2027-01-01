@@ -7,8 +7,8 @@ From a blank machine (64 GB+ drive) to this exact station in about 45 minutes: 1
 
 | Partition | Contents |
 |---|---|
-| Ventoy (exFAT, most of the stick) | latest Arch ISO (sha256-verified), optional Ubuntu 24.04 ISO for rescue |
-| `ARCHSTATION` (FAT32, 256 MB) | this repo, **including** your gitignored `personal/` overlay and `secrets.tar.gpg` |
+| Ventoy (exFAT, most of the stick) | the Arch ISO pinned in `install/versions.env` (checksum in the repo), optional Ubuntu 24.04 ISO for rescue |
+| `ARCHSTATION` (FAT32, 256 MB) | this repo and `personal/secrets.tar.gpg`. The archive is encrypted and holds your keys **and** your `personal/` overlay, so nothing personal is on the stick in clear |
 
 The Arch ISO boots through Ventoy; the live system then mounts `ARCHSTATION` to get the repo
 (Ventoy locks its own partition while an ISO from it is running, hence the separate one).
@@ -52,8 +52,8 @@ Without the wizard: `tools/make-secrets.sh`, then `sudo install/prepare-stick.sh
    a disk before the summary:
    1. **Network**: if offline, scans Wi-Fi and lets you pick a network and type its password
       (hidden networks too), or retry after plugging in a cable, or drop to a shell.
-   2. **Hostname** (default `arch-station`).
-   3. **Password** for user `dev` (sudo; root gets the same).
+   2. **Machine**: hostname (default `arch-station`), time zone, keyboard layout.
+   3. **User**: user name (default `dev`) and password (sudo; root gets the same).
    4. **Disk**: internal drives only, with size, model and what's on them now; erasing needs
       a yes *and* the drive name typed in.
    5. **Encryption passphrase** (8+ characters), with a loud warning: you type it at every boot,
@@ -61,9 +61,10 @@ Without the wizard: `tools/make-secrets.sh`, then `sudo install/prepare-stick.sh
    6. **Summary**: everything in one screen. *Install* or *Quit*.
    7. **Install**: archinstall runs unattended with: i3, lightdm, NetworkManager, PipeWire,
       Bluetooth, power-profiles-daemon, systemd-boot, `linux` + `linux-lts`, zram,
-      Europe/Bucharest, US keyboard, and the disk: EFI `/boot` + ext4 `/` inside LUKS2.
+      your time zone and keyboard, and the disk: EFI `/boot` + ext4 `/` inside LUKS2.
       **The whole drive is wiped.** No dual boot. Afterwards it checks the root partition
-      really is LUKS-encrypted, copies the repo to `~/arch-station`, and offers *Reboot now*.
+      really is LUKS-encrypted, adds a *safe graphics* boot entry, copies the repo to
+      `~/arch-station`, and offers *Reboot now*.
 4. Remove the stick when the screen goes dark. Each boot now stops at
    `Enter passphrase for /dev/...` before the login screen.
 
@@ -71,7 +72,7 @@ The plain prompt version is still there: `bash /s/arch-station/install/live-inst
 
 ## 3. First login
 
-Log in as `dev` (session: i3). A **station setup** window opens by itself
+Log in as your user (session: i3). A **station setup** window opens by itself
 (`install/first-boot.sh`, started once from `~/.xprofile`):
 
 1. If offline, it opens `nmtui` to pick a Wi-Fi network.
@@ -89,7 +90,7 @@ station verify       # every package, file, service and the firewall, PASS/FAIL
 ```
 
 Any step can be re-run alone: `station bootstrap dotfiles`, `station bootstrap services`, ...
-Steps: `packages aur flatpak vscode dotfiles system services desktop personal secrets vpn tailnet finish`.
+Steps: `packages aur flatpak vscode dotfiles system services desktop secrets personal vpn tailnet finish`.
 
 ## Troubleshooting
 
@@ -99,7 +100,9 @@ Steps: `packages aur flatpak vscode dotfiles system services desktop personal se
 | `Not booted in UEFI mode` from the installer | reboot, pick the stick's **UEFI** entry in F12 |
 | Wi-Fi network not listed / won't connect | *Try again*, or *[hidden]* and type the name; on captive Wi-Fi use a phone hotspot or a cable; *Open a shell* for `iwctl` by hand |
 | `LABEL=ARCHSTATION` mount fails | `lsblk -f` and mount the small FAT32 partition by name: `mount -m -o ro /dev/sdb3 /s` |
-| Wrong passphrase at boot | it re-asks; Caps Lock and the keyboard layout are US at that point |
+| Black screen after the reboot, no passphrase prompt | restart; in the boot menu pick **Arch Linux (safe graphics ...)**. If the prompt then shows, the graphics driver is the cause: after login run `lspci -k \| grep -A3 -E 'VGA\|3D'` and install the right driver (NVIDIA cards: `nvidia-open`) |
+| Passphrase accepted, then a black screen with no login | `Ctrl+Alt+F2`, log in, `systemctl status lightdm`; `sudo systemctl restart lightdm` |
+| Wrong passphrase at boot | it re-asks; check Caps Lock. The layout is the one chosen in the installer |
 | archinstall fails on the disk | `bash /s/go` again; pick the internal drive (`nvme0n1`), never the stick |
 | Setup window didn't open after login | `bash ~/arch-station/install/first-boot.sh` in a terminal (Super+Enter) |
 | bootstrap fails mid-way | fix the cause (often network), re-run the same command: every step is safe to repeat |

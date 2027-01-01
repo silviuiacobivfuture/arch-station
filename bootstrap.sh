@@ -19,7 +19,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PERSONAL="$HERE/personal"
-STEPS=(packages aur flatpak vscode dotfiles system services desktop personal secrets vpn tailnet finish)
+STEPS=(packages aur flatpak vscode dotfiles system services desktop secrets personal vpn tailnet finish)
 BACKUP="$HOME/.local/state/arch-station/backup-$(date +%Y%m%d-%H%M%S)"
 MOONLIGHT_CONF="$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf"   # native moonlight-qt
 
@@ -165,14 +165,14 @@ step_desktop() {
     mv "$HOME/.ssh/config.new" "$HOME/.ssh/config"; chmod 600 "$HOME/.ssh/config"
   fi
   git -C "$HERE" config core.hooksPath tools/hooks 2>/dev/null || true
-  mkdir -p "$HOME/.config/arch-station"; echo "$HERE" > "$HOME/.config/arch-station/repo"   # for `station`
+  mkdir -p "$HOME/.config/station"; echo "$HERE" > "$HOME/.config/station/repo"   # for `station`
   # Moonlight stream settings (resolution, fps, window mode); pairing comes from secrets
   python3 "$HERE/tools/moonlight-settings.py" apply "$HERE/config/moonlight.ini" "$MOONLIGHT_CONF"
 }
 
 step_personal() {
-  if [ ! -d "$PERSONAL" ]; then
-    warn "no personal/ overlay: skipping (see personal.example/README.md)"; return 0
+  if [ ! -d "$PERSONAL" ] || { [ ! -f "$PERSONAL/home.list" ] && [ ! -f "$PERSONAL/system.list" ] && [ ! -f "$PERSONAL/services.txt" ]; }; then
+    warn "no personal/ overlay files: skipping (see personal.example/README.md)"; return 0
   fi
   log "personal overlay: personal/home -> ~, personal/system -> /"
   [ -f "$PERSONAL/home.list" ] && install_tree "$PERSONAL/home" "$PERSONAL/home.list" "$HOME"
@@ -192,6 +192,11 @@ step_personal() {
     done < <(list "$PERSONAL/system.list")
   fi
   [ -f "$PERSONAL/services.txt" ] && enable_units "$PERSONAL/services.txt"
+  # STATION_PROFILE (personal/config.env) names this machine's profile for `station`;
+  # without it `station` uses the repo folder's name.
+  if [ -n "${STATION_PROFILE:-}" ]; then
+    mkdir -p "$HOME/.config/station"; echo "$STATION_PROFILE" > "$HOME/.config/station/profile"
+  fi
   return 0
 }
 
@@ -244,6 +249,15 @@ step_secrets() {
     # Ubuntu's update-resolv-conf hook doesn't exist on Arch; comment it out if referenced.
     sudo find /etc/openvpn/client -maxdepth 1 -name '*.conf' -exec \
       sed -i -E 's@^(\s*(up|down)\s+/etc/openvpn/update-resolv-conf)@# \1  # (disabled: Ubuntu-only)@' {} +
+  fi
+  # The overlay itself, when the archive holds it (tools/make-secrets.sh): a stick then carries
+  # only the encrypted archive. Step "personal" runs next and installs these files.
+  if [ -d "$stage/personal" ]; then
+    cp -a "$stage/personal/." "$PERSONAL/"
+    chmod -R go-rwx "$PERSONAL"
+    # shellcheck disable=SC1091
+    [ -f "$PERSONAL/config.env" ] && . "$PERSONAL/config.env"
+    echo "  personal overlay restored from the archive"
   fi
   rm -rf "$stage"; SECRETS_STAGE=""
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run on any Linux machine with the repo:  sudo install/prepare-stick.sh /dev/sdX
 #
-# 1. Downloads + sha256-verifies Ventoy, the Arch ISO and the Ubuntu 24.04 desktop ISO
+# 1. Downloads + sha256-verifies Ventoy and the Arch ISO (versions and checksums pinned in
+#    install/versions.env) and the Ubuntu 24.04 desktop ISO
 #    (into ./cache, BEFORE touching the stick — a failed download never leaves you
 #    with a blank stick).
 # 2. WIPES /dev/sdX and installs Ventoy (GPT).
@@ -26,19 +27,43 @@ DEV="${1:-}"
 [ "$(lsblk -dno TRAN "$DEV")" = "usb" ] || { echo "$DEV is not a USB device — refusing."; exit 1; }
 [ "$(lsblk -dno TYPE "$DEV")" = "disk" ] || { echo "$DEV is not a whole disk (give /dev/sdX, not a partition)."; exit 1; }
 
+# The stick's file system has no permissions and no encryption. When the overlay is sealed
+# inside personal/secrets.tar.gpg (tools/make-secrets.sh), only that archive goes on the stick.
+# Checked here, before anything is written: a stale archive must not cost a wiped stick.
+OVERLAY=none; P="$HERE/personal"
+if [ -f "$P/.overlay-sealed" ] && [ -f "$P/secrets.tar.gpg" ]; then
+  stale="$(find "$P" -type f -newer "$P/secrets.tar.gpg" ! -name 'secrets.tar.gpg*' ! -name '.overlay-sealed' | head -3)"
+  if [ -n "$stale" ]; then
+    echo "personal/ changed after the archive was made (e.g. ${stale//$'\n'/, })."
+    echo "Run 'station secrets' (tools/make-secrets.sh) first, then build the stick again."
+    exit 1
+  fi
+  OVERLAY=sealed
+elif [ -d "$P" ]; then
+  OVERLAY=clear
+  echo "!!  personal/ is not sealed in the archive: it goes onto the stick UNENCRYPTED."
+  echo "    Run 'station secrets' (tools/make-secrets.sh) once to seal it."
+fi
+
 bundle_part() { lsblk -lnpo NAME,LABEL "$DEV" | awk '$2=="ARCHSTATION"{print $1; exit}'; }
 copy_bundle() {  # <partition>: replace arch-station/ on it with the current repo (+ personal/)
   local mnt; mnt="$(mktemp -d)"
   mount "$1" "$mnt"
   rm -rf "$mnt/arch-station"; mkdir -p "$mnt/arch-station"
-  tar -C "$HERE" --exclude=./cache --exclude='__pycache__' -cf - . \
+  local overlay=()
+  [ "$OVERLAY" = sealed ] && overlay=(--exclude='./personal/*')
+  tar -C "$HERE" --exclude=./cache --exclude='__pycache__' "${overlay[@]}" -cf - . \
     | tar -C "$mnt/arch-station" --no-same-owner --no-same-permissions -xf -
+  if [ ${#overlay[@]} -gt 0 ]; then
+    mkdir -p "$mnt/arch-station/personal"
+    cp "$HERE/personal/secrets.tar.gpg" "$HERE/personal/.overlay-sealed" "$mnt/arch-station/personal/"
+  fi
   # Short entry point, typed on the live ISO:  mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
   printf '%s\n' '# arch-station: start the guided installer from the Arch live ISO:  bash /s/go' \
     'exec bash "$(dirname "$0")/arch-station/install/wizard.sh" "$@"' > "$mnt/go"
   sync
   echo "    $(find "$mnt/arch-station" -type f | wc -l) files, $(du -sh "$mnt/arch-station" | cut -f1)" \
-       "$( [ -d "$mnt/arch-station/personal" ] && echo '(personal overlay included)' || echo '(no personal overlay)')"
+       "$( if [ ${#overlay[@]} -gt 0 ]; then echo '(personal overlay: encrypted archive only)'; elif [ -d "$mnt/arch-station/personal" ]; then echo '(personal overlay included, NOT encrypted)'; else echo '(no personal overlay)'; fi )"
   umount "$mnt"; rmdir "$mnt"
 }
 
@@ -62,20 +87,28 @@ fetch() {  # url file — skip if already cached (sha256 check below catches a b
   mv "$2.part" "$2"
 }
 
-# --- Ventoy
-VTAG="$(curl -fsSL https://api.github.com/repos/ventoy/Ventoy/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')"
+# --- Ventoy (version + checksum pinned in install/versions.env; "latest" = newest release)
+# shellcheck disable=SC1091
+. "$HERE/install/versions.env"
+VTAG="${VENTOY_VERSION:-latest}"
+if [ "$VTAG" = latest ]; then
+  VTAG="$(curl -fsSL https://api.github.com/repos/ventoy/Ventoy/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')"
+  VENTOY_SHA256=""
+fi
 VTGZ="ventoy-$VTAG-linux.tar.gz"
 fetch "https://github.com/ventoy/Ventoy/releases/download/v$VTAG/$VTGZ" "$VTGZ"
-curl -fsSL "https://github.com/ventoy/Ventoy/releases/download/v$VTAG/sha256.txt" -o ventoy-sha256.txt
-grep " $VTGZ\$" ventoy-sha256.txt | sha256sum -c -
+if [ -n "${VENTOY_SHA256:-}" ]; then
+  echo "$VENTOY_SHA256  $VTGZ" | sha256sum -c -
+else
+  curl -fsSL "https://github.com/ventoy/Ventoy/releases/download/v$VTAG/sha256.txt" -o ventoy-sha256.txt
+  grep " $VTGZ\$" ventoy-sha256.txt | sha256sum -c -
+fi
 rm -rf "ventoy-$VTAG"; tar xzf "$VTGZ"
 
-# --- Arch ISO
-AMIR="https://geo.mirror.pkgbuild.com/iso/latest"
-curl -fsSL "$AMIR/sha256sums.txt" -o arch-sha256sums.txt
-AISO="$(awk '/archlinux-[0-9.]+-x86_64\.iso$/{print $2; exit}' arch-sha256sums.txt)"
-fetch "$AMIR/$AISO" "$AISO"
-grep " $AISO\$" arch-sha256sums.txt | sha256sum -c -
+# --- Arch ISO (install/iso.sh: the same download and checks tools/vm-test.sh uses)
+# shellcheck disable=SC1091
+. "$HERE/install/iso.sh"
+AISO="$(arch_iso "$CACHE")"
 
 # --- Ubuntu ISO (newest 24.04.x desktop)
 UISO=""

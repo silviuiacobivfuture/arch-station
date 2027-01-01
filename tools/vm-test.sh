@@ -122,12 +122,11 @@ boot_disk() {
 }
 
 phase_install() {
-  log "ISO: latest Arch (sha256-verified, cached in cache/)"
-  local mir=https://geo.mirror.pkgbuild.com/iso/latest iso
-  curl -fsSL "$mir/sha256sums.txt" -o "$CACHE/arch-sha256sums.txt"
-  iso="$(awk '/archlinux-[0-9.]+-x86_64\.iso$/{print $2; exit}' "$CACHE/arch-sha256sums.txt")"
-  [ -s "$CACHE/$iso" ] || curl -fL --retry 3 -o "$CACHE/$iso.part" "$mir/$iso" && { [ -s "$CACHE/$iso" ] || mv "$CACHE/$iso.part" "$CACHE/$iso"; }
-  (cd "$CACHE" && grep " $iso\$" arch-sha256sums.txt | sha256sum -c --quiet -)
+  log "ISO: the Arch release pinned in install/versions.env (checksum-verified, cached in cache/)"
+  local iso
+  # shellcheck disable=SC1091
+  . "$ROOT/install/iso.sh"
+  iso="$(arch_iso "$CACHE")"
   # bsdtar keeps the ISO's read-only directory modes; make them writable so a rerun can delete them
   [ -d "$W/iso" ] && chmod -R u+w "$W/iso"
   rm -rf "$W/iso" && mkdir -p "$W/iso"
