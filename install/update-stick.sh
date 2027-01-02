@@ -105,6 +105,9 @@ if [ "$STAGE" = 1 ]; then
     rep "repo (installer)" current "${was:0:7} ($br)"
   elif [ "$CHECK" = 1 ]; then
     rep "repo (installer)" skipped "would change ${was:0:7} -> ${now:0:7} ($br)"
+    # The plan below must use the pins of the new repo: fetch it into RAM, not onto the stick.
+    if git clone -q --depth 1 -b "$br" "$url" "$WORK/new" 2>/dev/null; then NEW="$WORK/new"
+    else warn "the new repo did not download: the plan below uses the versions pinned on the stick"; fi
   elif ! git clone -q --depth 1 -b "$br" "$url" "$WORK/new"; then
     rep "repo (installer)" failed "git clone of $url ($br) failed. The old copy stays."
   else
