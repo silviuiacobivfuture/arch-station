@@ -181,6 +181,10 @@ phase_install() {
   mkdir -p "$P/stage/etc/openvpn/client"
   printf 'client\ndev tun\nremote vpn.invalid 1194\nredirect-gateway def1\n' > "$P/stage/etc/openvpn/client/vmtest.conf"
   echo 'VPN_SPLIT_ROUTES="vmtest=10.99.0.0/16"   # check-clean:ok' >> "$P/config.env"
+  # an extension (docs/extensions.md): the fixture, fetched and locked as a real one is
+  printf 'hello path:%s\n' "$ROOT/examples/extensions/hello" > "$P/extensions.txt"
+  echo 'HELLO_GREETING="hello from vm-test"' >> "$P/config.env"
+  STATION_PERSONAL="$P" bash "$ROOT/tools/ext.sh" fetch --yes >/dev/null || die "station ext fetch of the fixture failed"
   echo "$PW" > "$W/passfile"
   tar -C "$P/stage" -cf - home etc | gpg --batch --yes --pinentry-mode loopback --passphrase-file "$W/passfile" \
       --symmetric --cipher-algo AES256 -o "$P/secrets.tar.gpg"
@@ -266,6 +270,13 @@ phase_verify() {
   [ -f "$W/qemu.pid" ] || boot_disk
   "${SSH[@]}" 'bash -s' < "$ROOT/tools/vm-verify.sh" | tee "$W/verify.log" || true   # exits with the failure count; counted below
   local fails; fails=$(grep -c '^FAIL' "$W/verify.log" || true)
+
+  log "phase 3b: the extension fixture removed, then applied again"
+  if "${SSH[@]}" 'bash ~/arch-station/tools/ext.sh remove hello && ! test -e ~/.config/hello-station/hello.conf && ! test -e /etc/hello-station.conf && ! systemctl --user is-enabled -q hello-station.service'
+  then echo "PASS extension hello removed (files, unit)"; else echo "FAIL extension hello removed (files, unit)"; fi | tee -a "$W/verify.log"
+  if "${SSH[@]}" 'cd ~/arch-station && ./bootstrap.sh extensions >/dev/null && bash tools/ext.sh verify'
+  then echo "PASS extension hello applied again"; else echo "FAIL extension hello applied again"; fi | tee -a "$W/verify.log"
+  fails=$(( fails + $(grep -c '^FAIL extension hello \(removed\|applied again\)' "$W/verify.log" || true) ))
 
   log "phase 4: graphical login screenshot (lightdm autologin, test only)"
   "${SSH[@]}" "sudo sed -i 's/^#\?autologin-user=.*/autologin-user=dev/; s/^#\?autologin-session=.*/autologin-session=i3/' /etc/lightdm/lightdm.conf; sudo groupadd -f autologin; sudo gpasswd -a dev autologin >/dev/null; sudo systemctl restart lightdm"

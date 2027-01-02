@@ -11,6 +11,9 @@ installed from a USB stick. The user's own machine is the source of truth. The r
   pins the Arch ISO and Ventoy (one download path: `install/iso.sh`); `install/stick-lib.sh` is shared by the
   stick builder and the stick updater (`install/update-stick.sh`). `tools/`: capture, check-clean, secrets, VM test.
 - Before a push run `tools/lint.sh` (CI runs the same: `.github/workflows/check.yml`).
+- Extensions (`docs/extensions.md`): `tools/ext.sh` (+ `ext-lib.sh`, `ext-apply.sh`), step `extensions`,
+  `examples/extensions/`. `STATION_API` is their contract: a change that breaks it raises it and
+  gets a migration note in `CHANGELOG.md`. No extension for a person or a company is ever tracked.
 - `config/moonlight.ini`: Moonlight stream settings only. `docs/`: user-facing guides.
 - `docs/cheatsheet.md` is generated from `home/.config/toolbox-cheatsheet/sheet.txt` by
   `tools/render-cheatsheet.py`. Edit the sheet, not the generated file.
@@ -37,4 +40,5 @@ installed from a USB stick. The user's own machine is the source of truth. The r
 ## Testing
 - `tools/vm-verify.sh` (`station verify`): checks a machine against the repo.
 - `tools/vm-test.sh`: full install, bootstrap and verify in a VM, using a synthetic personal overlay.
+- `tools/ext-test.sh`: the extension engine in a sandbox (no root, any Linux); CI runs it.
 - `bash -n` every script you touch.

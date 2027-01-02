@@ -56,6 +56,14 @@ elif [ -d "$P" ]; then
   echo "    Run 'station secrets' (tools/make-secrets.sh) once to seal it."
 fi
 
+# The extensions (docs/extensions.md): the lock must match the list and the folders. As above,
+# checked before anything is written. (The fetch itself runs as the user: station ext fetch.)
+if [ -f "$HERE/personal/extensions.txt" ] || [ -f "$HERE/personal/extensions.lock" ]; then
+  STATION_PERSONAL="$HERE/personal" bash "$HERE/tools/ext.sh" check \
+    || { echo "The extensions do not match their lock (above). Run 'station ext fetch' as your user, then build the stick again."
+         echo "Nothing was written to $DEV."; exit 1; }
+fi
+
 # shellcheck disable=SC1091
 . "$HERE/install/stick-lib.sh"
 bundle_part() { part_by_label "$DEV" ARCHSTATION; }

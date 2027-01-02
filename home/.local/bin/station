@@ -50,6 +50,7 @@ Details: station verify" 2>/dev/null
   secure-boot) shift; exec "$R/tools/secure-boot.sh" "$@" ;;
   tpm-unlock)  shift; exec "$R/tools/tpm-unlock.sh" "$@" ;;
   vm-test)   shift; exec "$R/tools/vm-test.sh" "$@" ;;
+  ext)       shift; exec bash "$R/tools/ext.sh" "$@" ;;
   status)    git -C "$R" status -sb; git -C "$R" log --oneline -5 ;;
   path)      echo "$R" ;;
   docs)      exec glow "$R/docs/good-to-know.md" ;;
@@ -78,6 +79,8 @@ station [-p <profile>] <command>     profile: $PROFILE   repo: $R
               [--window] watch it, [--clean] delete it afterwards, [--luks] the encrypted
               path the guided installer uses; "vm-test open" reopens the
               last VM to try it by hand, "vm-test clean" deletes it
+  ext         extensions (docs/extensions.md): fetch [--file <list>] | check | list |
+              verify | remove <name> | apply
   status      git status + recent commits
   path        print the repo path (cd "\$(station path)")
   docs        read docs/good-to-know.md in the terminal

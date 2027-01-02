@@ -1,0 +1,7 @@
+# What the box's installer needs on the machine (its own runtime brings the rest).
+curl
+openssl     # 3.0 or later: it checks the release's signature
+tar
+gzip
+coreutils   # sha256sum
+gawk

@@ -1,0 +1,3 @@
+# files under ~ (the repo's format)
+.config/hello-station/hello.conf
+.config/systemd/user/hello-station.service

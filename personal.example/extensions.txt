@@ -1,0 +1,5 @@
+# Extensions to apply, in this order (docs/extensions.md). Then: station ext fetch
+#   <name>  path:<folder>                   a folder, relative to this file, or absolute
+#   <name>  <git url> <40-hex commit>       a repo at exactly that commit
+# office-box  path:../examples/extensions/office-box
+# work-tools  https://git.example.com/me/work-tools.git 0123456789abcdef0123456789abcdef01234567

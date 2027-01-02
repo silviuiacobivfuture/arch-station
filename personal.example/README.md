@@ -12,6 +12,8 @@ personal/
 ├── system.list           # personal files under / (e.g. a sudoers rule, a VPN toggle script)
 ├── system/
 ├── services.txt          # units to enable from those files, same format as ../services.txt
+├── extensions.txt        # extensions (../docs/extensions.md): "<name> path:<folder>" or "<name> <git url> <commit>"
+├── extensions.lock       # written by `station ext fetch`, with extensions/<name>/ (never edit by hand)
 └── secrets.tar.gpg       # SSH keys, VPN configs AND this overlay: built by tools/make-secrets.sh (gpg, passphrase)
 ```
 

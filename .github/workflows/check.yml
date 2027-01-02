@@ -11,3 +11,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: shellcheck, bash syntax, Python syntax, JSON, check-clean
         run: tools/lint.sh
+      - name: the extension engine in a sandbox (tools/ext-test.sh)
+        run: tools/ext-test.sh
