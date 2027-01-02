@@ -235,9 +235,27 @@ sudo bash /run/media/$USER/ARCHSTATION/update     # on the live ISO: bash /s/upd
 | Pop!_OS and Ubuntu ISOs on the stick | the newest build |
 | boot menu | rewritten |
 
-Not updated: `personal/` and the secrets archive, which come from your machine (`station secrets`,
-then `station stick` -> refresh). From the live ISO booted from the same stick only the repo is
-updated: Ventoy holds the ISO partition while one of its ISOs runs.
+`update check` shows the plan and changes nothing. `update --yes` skips the "Proceed?" question.
+Every ISO is verified against its checksum, also one that is already there; a damaged one is
+downloaded again. A download that stops resumes at the next run.
+
+The update ends with a report, one line for each component, and a verdict on a rebuild:
+
+| State | Meaning |
+|---|---|
+| `updated` / `current` | done, or already the target version |
+| `skipped` | not possible now; the detail gives the reason (no network, no room, ISO partition locked) |
+| `failed` | tried and failed; the old copy stays |
+| `removed` | an old ISO was removed to make room and the new one did not arrive |
+| `absent` | not on this stick (an ISO you did not include) |
+| `not here` | `personal/` and the secrets archive: they come from your machine (`station stick` -> refresh) |
+| `REBUILD` | only a new stick corrects it: unknown partition layout, a partition that is too small, a repo copy without a git origin |
+
+Exit code: 0 all good, 1 something was not updated, 2 a rebuild is necessary. From the live ISO
+booted from the same stick only the repo and the launchers are updated: Ventoy holds the ISO
+partition while one of its ISOs runs, and the report says so.
+
+`sudo tools/stick-test.sh` builds a stick on a disk image and runs this update on it (CI: `vm-test`).
 
 ### Bootstrap steps
 

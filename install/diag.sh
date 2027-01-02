@@ -32,7 +32,8 @@ gpu_recommend() {
   echo "$rec"
 }
 
-stick_dir() {  # <label>: a writable folder on the stick; prints it. Sets STICK_MNT / STICK_OWN.
+stick_dir() {  # <label>: a writable folder on the stick. Sets STICK_OUT / STICK_MNT / STICK_OWN.
+  # Call it directly, not in $(...): a subshell would lose the variables.
   local part mp
   part="$(blkid -L ARCHSTATION 2>/dev/null)" || true
   [ -n "$part" ] || { echo "diag: no ARCHSTATION partition (is the stick plugged in?)" >&2; return 1; }
@@ -41,9 +42,12 @@ stick_dir() {  # <label>: a writable folder on the stick; prints it. Sets STICK_
   else mp="$(mktemp -d)"; mount "$part" "$mp" || return 1; STICK_OWN=1; fi
   STICK_MNT="$mp"
   local out; out="$mp/install-logs/$(date +%Y%m%d-%H%M%S)-$1"
-  mkdir -p "$out" && echo "$out"
+  mkdir -p "$out" && STICK_OUT="$out"
 }
-stick_done() { sync; if [ "${STICK_OWN:-0}" = 1 ]; then umount "$STICK_MNT"; else mount -o remount,ro "$STICK_MNT" 2>/dev/null; fi; true; }
+stick_done() {
+  sync; [ -n "${STICK_MNT:-}" ] || return 0
+  if [ "${STICK_OWN:-0}" = 1 ]; then umount "$STICK_MNT"; else mount -o remount,ro "$STICK_MNT" 2>/dev/null; fi; true
+}
 
 hardware_report() {  # <dir>
   {
@@ -59,9 +63,12 @@ hardware_report() {  # <dir>
 }
 
 cmd_save() {
-  local d; d="$(stick_dir "${1:-install}")" || return 1
+  local d f; stick_dir "${1:-install}" || return 1; d="$STICK_OUT"
   hardware_report "$d"
-  cp /var/log/archinstall/install.log "$d/" 2>/dev/null || true
+  for f in /var/log/archinstall/install.log /var/log/arch-station-install.log; do
+    # Password hashes and passphrases never go onto the stick (it has no encryption).
+    if [ -f "$f" ]; then grep -avE '\$6\$|[Pp]assword|[Pp]assphrase' "$f" > "$d/${f##*/}" || true; fi
+  done
   stick_done; echo "${d#"$STICK_MNT"/}"
 }
 
@@ -72,16 +79,19 @@ cmd_rescue() {
     [ "$(lsblk -dno TRAN "/dev/$(lsblk -no PKNAME "$p" | head -1)")" = usb ] || { part="$p"; break; }
   done
   mkdir -p "$root"
+  # Left over from a run that stopped: close it, or the open below fails.
+  umount "$root" 2>/dev/null || true; cryptsetup close rescue 2>/dev/null || true
+  rescue_close() { umount "$root" 2>/dev/null || true; cryptsetup close rescue 2>/dev/null || true; }
   if [ -n "$part" ]; then
     echo "Encrypted system found on $part. Type its disk passphrase:"
     cryptsetup open "$part" rescue || return 1
-    mount -o ro /dev/mapper/rescue "$root" || return 1
+    mount -o ro /dev/mapper/rescue "$root" || { rescue_close; return 1; }
   else
     p="$(lsblk -lnpo NAME,FSTYPE,TRAN | awk '$2=="ext4" && $3!="usb"{print $1; exit}')"
     [ -n "$p" ] || { echo "No installed system found (no LUKS or ext4 partition on an internal disk)."; return 1; }
     mount -o ro "$p" "$root" || return 1
   fi
-  d="$(stick_dir rescue)" || return 1
+  stick_dir rescue || { rescue_close; return 1; }; d="$STICK_OUT"
   hardware_report "$d"
   # The last 3 boots of the installed system: kernel, graphics driver, login screen.
   local b
@@ -100,7 +110,7 @@ cmd_rescue() {
       | grep -iE 'fail|error|timeout|unable|cannot|segfault|no screens' | tail -40
   } > "$d/summary.txt"
   cat "$d/summary.txt"
-  umount "$root"; [ -n "$part" ] && cryptsetup close rescue
+  rescue_close
   stick_done
   echo; echo "Logs saved on the stick: ${d#"$STICK_MNT"/}"
 }

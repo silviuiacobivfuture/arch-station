@@ -28,6 +28,12 @@ fi
 CFG_SRC="$HERE/install/archinstall.json"
 WORK=/tmp/arch-station-install
 mkdir -p "$WORK"; chmod 700 "$WORK"
+trap 'rm -f "$WORK/creds.json"' EXIT   # the disk passphrase is in it
+# Everything this script prints also goes to a file; diag.sh copies it to the stick.
+# archinstall itself keeps the real terminal (descriptors 3 and 4) and writes its own log.
+LOG=/var/log/arch-station-install.log
+exec 3>&1 4>&2
+exec > >(tee -a "$LOG") 2>&1
 
 [ "$(id -u)" -eq 0 ] || { echo "run as root (you are on the live ISO, so just: bash $0)"; exit 1; }
 [ -d /sys/firmware/efi ] || { echo "Not booted in UEFI mode — systemd-boot needs UEFI. Re-boot the stick in UEFI mode."; exit 1; }
@@ -145,8 +151,14 @@ else
   echo "==> archinstall: partitioning, encrypting and installing (output below)"
 fi
 
-archinstall --config "$WORK/config.json" --creds "$WORK/creds.json" "${AI_ARGS[@]}"
+ai_rc=0
+archinstall --config "$WORK/config.json" --creds "$WORK/creds.json" "${AI_ARGS[@]}" >&3 2>&4 || ai_rc=$?
 rm -f "$WORK/creds.json"
+if [ "$ai_rc" -ne 0 ]; then
+  echo "xx  archinstall stopped with code $ai_rc. Its last lines:"
+  tail -15 /var/log/archinstall/install.log 2>/dev/null | sed 's/^/    /' || true
+  exit "$ai_rc"
+fi
 
 # archinstall silently skips encryption if it gets no passphrase, so check the result.
 if [ -n "${DISK:-}" ]; then
@@ -175,6 +187,14 @@ if [ -n "$TARGET" ]; then
       # Early mode-setting would load nouveau from the initramfs before NVIDIA's module.
       sed -i -E '/^HOOKS=/ s/ kms( |\))/\1/' "$TARGET/etc/mkinitcpio.conf"
       arch-chroot "$TARGET" mkinitcpio -P || echo "!!  mkinitcpio failed: boot the 'safe graphics' entry and run: sudo mkinitcpio -P"
+      # The module must exist for each kernel: a kernel without it has no graphics driver at all.
+      for kv in "$TARGET"/usr/lib/modules/*/; do
+        kv="$(basename "$kv")"
+        if ! arch-chroot "$TARGET" modinfo -k "$kv" nvidia >/dev/null 2>&1; then
+          echo "!!  NVIDIA module NOT built for kernel $kv: that kernel's boot entry shows a black screen. Use the other kernel, or 'safe graphics'."
+          BOOT_BAD=1
+        fi
+      done
     else
       echo "!!  NVIDIA driver not installed (see above). The system keeps the open driver."
     fi
@@ -191,14 +211,49 @@ if [ -n "$TARGET" ]; then
     SRC="$(grep -lE '^linux .*vmlinuz-linux-lts' "$E"/*.conf 2>/dev/null | grep -v fallback | head -1 || true)"
     [ -n "$SRC" ] || SRC="$(find "$E" -maxdepth 1 -name '*.conf' ! -name '*fallback*' | sort | head -1)"
     if [ -n "$SRC" ] && [ ! -e "$E/safe-graphics.conf" ]; then
-      sed -E 's/^title .*/title Arch Linux (safe graphics: pick this if the screen stays black)/; s/^(options .*)$/\1 nomodeset/' \
+      # Text console as well: Xorg has no driver without mode-setting, so LightDM would
+      # show a second black screen. The console always works, and the logs are there.
+      sed -E 's/^title .*/title Arch Linux (safe graphics: pick this if the screen stays black)/; s/^(options .*)$/\1 nomodeset systemd.unit=multi-user.target/' \
         "$SRC" > "$E/safe-graphics.conf"
-      echo "==> Boot menu: added 'safe graphics' (no kernel mode-setting)."
+      echo "==> Boot menu: added 'safe graphics' (no kernel mode-setting, text console)."
     fi
     L="$TARGET/boot/loader/loader.conf"   # the menu must stay visible long enough to pick it
     if ! grep -qE '^timeout +[1-9]' "$L" 2>/dev/null; then
       { grep -vE '^timeout' "$L" 2>/dev/null || true; echo "timeout 5"; } > "$L.new" && mv "$L.new" "$L"
     fi
+  fi
+fi
+
+# Boot check: a machine that restarts into a black screen often has no usable boot path.
+# Every line is also in the log that the wizard saves on the stick.
+if [ -n "$TARGET" ]; then
+  echo "==> Boot check"
+  BOOT_BAD="${BOOT_BAD:-0}"
+  bc() { if [ "$1" = ok ]; then echo "    ok    $2"; else echo "    FAIL  $2"; BOOT_BAD=1; fi; }
+  B="$TARGET/boot"
+  [ -s "$B/EFI/systemd/systemd-bootx64.efi" ] && bc ok "boot loader on the EFI partition" || bc fail "boot loader missing: $B/EFI/systemd/systemd-bootx64.efi"
+  # The fallback path: firmware that loses its boot entry (seen on Dell) starts this file.
+  if [ ! -s "$B/EFI/BOOT/BOOTX64.EFI" ] && [ -s "$B/EFI/systemd/systemd-bootx64.efi" ]; then
+    mkdir -p "$B/EFI/BOOT" && cp "$B/EFI/systemd/systemd-bootx64.efi" "$B/EFI/BOOT/BOOTX64.EFI"
+  fi
+  [ -s "$B/EFI/BOOT/BOOTX64.EFI" ] && bc ok "fallback boot loader (EFI/BOOT/BOOTX64.EFI)" || bc fail "fallback boot loader missing"
+  n=0
+  for f in "$B"/loader/entries/*.conf; do
+    [ -f "$f" ] || continue; n=$((n+1))
+    for k in $(awk '$1 == "linux" || $1 == "initrd" { print $2 }' "$f"); do
+      [ -s "$B$k" ] || bc fail "$(basename "$f") names a missing file: $k"
+    done
+    grep -qE '^options .*(root=|cryptdevice=|rd\.luks)' "$f" || bc fail "$(basename "$f") has no root= option"
+  done
+  [ "$n" -gt 0 ] && bc ok "$n boot entries" || bc fail "no boot entries in $B/loader/entries"
+  if command -v efibootmgr >/dev/null; then
+    efibootmgr 2>/dev/null | grep -qi 'Linux Boot Manager' && bc ok "firmware boot entry 'Linux Boot Manager'" \
+      || echo "    note  no firmware boot entry: the machine uses the fallback boot loader"
+  fi
+  if [ "$BOOT_BAD" = 1 ]; then
+    echo "!!! The boot check found a defect. The new system will possibly not start."
+    echo "    Do not remove the stick. The log on the stick has the lines above."
+    [ -n "$WIZARD" ] || read -r -p "Press Enter to continue..."
   fi
 fi
 
@@ -240,12 +295,19 @@ XP
     echo "==> First login will open the guided station setup."
   fi
 else
-  echo "==> Could not find the mounted target. After reboot, copy the bundle off the stick:"
+  NO_BUNDLE=1
+  echo "!!! The new system's home folder was not found: the repo was NOT copied into it."
+  echo "    After reboot, copy the bundle off the stick:"
   echo "      sudo mount /dev/disk/by-label/ARCHSTATION /mnt && cp -r /mnt/arch-station ~ && sudo umount /mnt"
   echo "      chmod +x ~/arch-station/*.sh"
 fi
 
-[ -n "$WIZARD" ] && exit 0   # the wizard shows its own "installed, reboot?" screen
+# The wizard shows its own end screen. 3 = boot check failed, 4 = repo not copied.
+if [ -n "$WIZARD" ]; then
+  [ "${BOOT_BAD:-0}" = 1 ] && exit 3
+  [ "${NO_BUNDLE:-0}" = 1 ] && exit 4
+  exit 0
+fi
 cat <<MSG
 
 ==> Done. Reboot, remove the stick, log in as '$U' (i3 session). The station setup window

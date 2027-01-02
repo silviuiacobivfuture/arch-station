@@ -49,11 +49,19 @@ Leave this window open until it says it's done." "Start" "Later" \
 
 # --- network ----------------------------------------------------------------------------
 until online; do
-  if ask "Network" "This machine is not online. The setup downloads a lot, so it needs internet.\n\nOpen the network settings (nmtui) to pick a Wi-Fi network?\nOn a cable it usually connects by itself: choose Retry after plugging it in." "Wi-Fi settings" "Retry"; then
-    nmtui-connect 2>/dev/null || nmtui
+  if have_wt; then
+    c=$(whiptail --backtitle "$APP" --title "Network" --menu "This machine is not online. The setup downloads a lot, so it needs internet.\nOn a cable it usually connects by itself." "$H" "$W" 3 \
+          wifi  "Open the network settings to pick a Wi-Fi network" \
+          retry "Try again (after you plug in a cable)" \
+          later "Stop now. This window opens again at the next login" 3>&1 1>&2 2>&3) || c=later
   else
-    sleep 3
+    read -r -p "Not online. [w]ifi settings, [r]etry, [l]ater: " c; case "$c" in w*) c=wifi ;; l*) c=later ;; *) c=retry ;; esac
   fi
+  case "$c" in
+    wifi)  nmtui-connect 2>/dev/null || nmtui ;;
+    later) exit 0 ;;
+    *)     sleep 3 ;;
+  esac
 done
 
 # --- bootstrap ---------------------------------------------------------------------------
@@ -67,12 +75,15 @@ xset s off -dpms 2>/dev/null || true
 # `script` keeps a real terminal (so pacman/makepkg still draw progress bars; a plain
 # `| tee` makes them think nobody is watching) and records everything to the log.
 # --inner asks for sudo once and keeps the ticket fresh for the whole run.
+[ -s "$LOG" ] && mv "$LOG" "$LOG.previous"   # keep the log of the run before this one
 script -qefc "bash '$HERE/install/first-boot.sh' --inner" "$LOG"
 rc=$?
 
 if [ "$rc" -eq 0 ]; then
   mkdir -p "$(dirname "$DONE")"; date -Is > "$DONE"; unhook
+  AF="$HOME/.local/state/arch-station/aur-failed"
   if ask "Done" "The station is set up.
+$([ -s "$AF" ] && printf '\nNOT installed (their AUR build failed): %s\nTry again later:  ~/arch-station/bootstrap.sh aur\n' "$(paste -sd' ' "$AF")")
 
 Log out and back in so i3, the bar, fonts and groups apply.
 After that: Super+Enter terminal, Super+d launcher, and the 'station' command
@@ -82,7 +93,13 @@ Log: $LOG" "Log out now" "Stay"; then
     i3-msg exit >/dev/null 2>&1 || loginctl terminate-session "${XDG_SESSION_ID:-}"
   fi
 else
-  box "Setup stopped (code $rc)" "A step failed. The last lines above (and $LOG) say which one.
+  noansi() { sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\r//g'; }
+  box "Setup stopped (code $rc)" "$(grep -a 'FAILED step' "$LOG" | noansi | tail -1 | sed 's/^xx  //')
+
+Last lines:
+$(tail -n 12 "$LOG" | noansi | grep -av 'FAILED step' | tail -6 | cut -c1-80)
+
+Full log: $LOG
 
 Common causes: no internet for a moment, a typo in a password, an AUR build hiccup.
 It is safe to run again; finished steps are skipped or redone harmlessly:

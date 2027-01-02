@@ -7,8 +7,11 @@
 # Version and checksum: install/versions.env. ARCH_ISO=latest in the environment takes the
 # newest release for one run.
 
+# arch_iso_name <cache-dir>: only the name of that ISO, no download of the ISO itself
+arch_iso_name() { ARCH_ISO_NAME_ONLY=1 arch_iso "$1"; }
+
 arch_iso() {
-  local cache="$1" here ver sha iso base url got=""
+  local cache="$1" here ver sha iso base url got="" rc
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   # shellcheck disable=SC1091
   . "$here/versions.env"
@@ -29,18 +32,20 @@ arch_iso() {
   fi
   [ -n "$iso" ] && [ -n "$sha" ] || { echo "iso.sh: could not read the ISO name and checksum" >&2; return 1; }
 
+  if [ -n "${ARCH_ISO_NAME_ONLY:-}" ]; then printf '%s\n' "$iso"; return 0; fi
+
   if [ ! -s "$cache/$iso" ]; then
     for url in "$@"; do
       echo "iso.sh: downloading $url/$iso" >&2
-      if curl -fL --retry 3 -o "$cache/$iso.part" "$url/$iso" >&2; then
-        mv "$cache/$iso.part" "$cache/$iso"; got="$url"; break
-      fi
+      rc=0; curl -fL --retry 3 -C - -o "$cache/$iso.part" "$url/$iso" >&2 || rc=$?
+      if [ "$rc" -eq 0 ]; then mv "$cache/$iso.part" "$cache/$iso"; got="$url"; break; fi
+      case "$rc" in 22|33) rm -f "$cache/$iso.part" ;; esac   # a partial file stays and resumes
     done
-    [ -n "$got" ] || { echo "iso.sh: download failed for $iso" >&2; return 1; }
+    [ -n "$got" ] || { echo "iso.sh: download failed for $iso (curl code $rc)" >&2; return 1; }
   fi
   if ! (cd "$cache" && echo "$sha  $iso" | sha256sum -c --quiet - >&2); then
-    echo "iso.sh: $iso does not match its checksum. Delete $cache/$iso and run again." >&2
-    return 1
+    echo "iso.sh: $iso does not match its checksum: deleted. Run again to download it again." >&2
+    rm -f "$cache/$iso"; return 1
   fi
 
   # A floating release has no checksum in the repo: also check the Arch release signature.

@@ -55,7 +55,7 @@ box "Welcome" "This installs the arch-station: Arch Linux + i3, set up like the 
   6. Summary        nothing is written before you confirm here
   7. Install        about 10 minutes, then reboot
 
-Arrow keys / Tab move, Enter selects, Esc goes back."
+Arrow keys / Tab move, Enter selects. Esc asks: quit, or stay on this question."
 
 if [ ! -d /sys/firmware/efi ]; then
   box "Not booted in UEFI mode" "This machine started the stick in legacy BIOS mode. The station uses systemd-boot, which needs UEFI.
@@ -63,6 +63,19 @@ if [ ! -d /sys/firmware/efi ]; then
 Reboot, open the firmware boot menu (F12 on Dell, F11/F8 on many others) and pick the
 stick's 'UEFI:' entry. Also make sure Secure Boot is OFF."
   clear; exit 1
+fi
+
+# Secure Boot ON: the stick starts (Ventoy is signed) but the installed system does not.
+# The firmware refuses its boot loader, and many machines then show only a black screen.
+if [ "$(od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-* 2>/dev/null | tr -d ' ')" = 1 ]; then
+  ask "Secure Boot is ON" "The firmware has Secure Boot enabled. The installed system will NOT start
+like this: the screen stays black or the machine returns to the firmware.
+
+Set Secure Boot to OFF first (Dell: F2 -> Boot Configuration -> Secure Boot -> OFF),
+then start the stick again.
+
+After the install, 'station secure-boot setup' can enable it with your own keys." \
+    --yes-button "Quit" --no-button "Continue anyway" && { clear; echo "Set Secure Boot to OFF in the firmware, then: bash /s/go"; exit 1; }
 fi
 
 # --- what to do: install, or one of the two service jobs ---------------------------------
@@ -147,15 +160,18 @@ done
 cfg_default() { python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["timezone"] if sys.argv[2]=="tz" else c["locale_config"]["kb_layout"])' "$HERE/install/archinstall.json" "$1"; }
 TZ_NAME="$(cfg_default tz)"
 while :; do
-  TZ_NAME=$(input "2/7  Time zone" "Time zone, as Region/City (for example Europe/Bucharest, Europe/London, America/New_York):" "$TZ_NAME") || { quit_or_back; continue; }
-  [ -n "$TZ_NAME" ] && [ -f "/usr/share/zoneinfo/$TZ_NAME" ] && break
+  v=$(input "2/7  Time zone" "Time zone, as Region/City (for example Europe/Bucharest, Europe/London, America/New_York):" "$TZ_NAME") || { quit_or_back; continue; }
+  TZ_NAME="$v"
+  [[ "$TZ_NAME" =~ ^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$ ]] && [ -f "/usr/share/zoneinfo/$TZ_NAME" ] && break
   box "Time zone" "'$TZ_NAME' is not a time zone this system knows. Examples: Europe/Bucharest, Europe/Berlin, UTC."
   TZ_NAME="$(cfg_default tz)"
 done
 KEYMAP="$(cfg_default kb)"
+KEYMAPS="$(localectl list-keymaps 2>/dev/null || true)"
 while :; do
-  KEYMAP=$(input "2/7  Keyboard" "Keyboard layout (us, uk, de, fr, ro, es, it ...). The disk passphrase is typed with this layout too." "$KEYMAP") || { quit_or_back; continue; }
-  localectl list-keymaps 2>/dev/null | grep -qx "$KEYMAP" && break
+  v=$(input "2/7  Keyboard" "Keyboard layout (us, uk, de, fr, ro, es, it ...). The disk passphrase is typed with this layout too." "$KEYMAP") || { quit_or_back; continue; }
+  KEYMAP="$v"
+  grep -qxF -- "$KEYMAP" <<<"$KEYMAPS" && break
   box "Keyboard" "'$KEYMAP' is not a keyboard layout this system knows (see: localectl list-keymaps)."
   KEYMAP="$(cfg_default kb)"
 done
@@ -197,11 +213,25 @@ PW_HASH="$(openssl passwd -6 -stdin <<<"$P1")"; unset P1 P2
 
 # --- 4. disk -------------------------------------------------------------------------
 while :; do
-  mapfile -t DISKS < <(lsblk -dnpo NAME,TYPE,RM,TRAN | awk '$2 == "disk" && $3 == 0 && $4 != "usb" { print $1 }')
+  # Never the stick itself, whatever it reports about its transport.
+  STICK_DISK="$(lsblk -no PKNAME "$(blkid -L ARCHSTATION 2>/dev/null)" 2>/dev/null | head -1 || true)"
+  mapfile -t DISKS < <(lsblk -dnpo NAME,TYPE,RM,TRAN | awk -v s="/dev/$STICK_DISK" '$2 == "disk" && $3 == 0 && $4 != "usb" && $1 != s { print $1 }')
+  # Intel RST / VMD "RAID" storage mode (the Dell factory setting): the NVMe drive is then
+  # hidden from Linux, or only a second drive shows.
+  RAID_NOTE=""
+  if grep -qsE '^0x0104' /sys/bus/pci/devices/*/class; then
+    RAID_NOTE="The firmware has the storage controller in RAID mode (Intel RST/VMD). A drive can be
+hidden from this installer in that mode. To see every drive: reboot, open the firmware
+(Dell: F2 -> Storage -> SATA/NVMe Operation), choose AHCI/NVMe, save, start the stick again.
+(An installed Windows then needs its own preparation before it starts again.)"
+  fi
   if [ "${#DISKS[@]}" -eq 0 ]; then
-    box "4/7  Disk" "No internal disk was found. Check the drive is connected (and, on some laptops, that the SATA mode in the firmware is AHCI, not RAID)."
+    bash "$HERE/install/diag.sh" save "no-disk" >/dev/null 2>&1 || true
+    ask "4/7  Disk" "No internal drive was found.\n\n${RAID_NOTE:-Make sure the drive is connected. On some laptops the storage mode in the firmware must be AHCI, not RAID.}\n\nA hardware report is on the stick (install-logs/)." \
+      --yes-button "Look again" --no-button "Quit" && continue
     clear; exit 1
   fi
+  [ -z "$RAID_NOTE" ] || box "4/7  Disk: RAID mode" "$RAID_NOTE\n\nThe next screen lists the drives that are visible now. If your drive is not there, quit and change the mode."
   items=()
   for d in "${DISKS[@]}"; do
     size=$(lsblk -dno SIZE "$d" | xargs); model=$(lsblk -dno MODEL "$d" | xargs)
@@ -216,8 +246,10 @@ everything is installed, so under 64 GB it will likely run out of space during s
       --defaultno --yes-button "Use it anyway" --no-button "Pick another" || continue
   fi
   detail=$(lsblk -o NAME,SIZE,FSTYPE,LABEL "$DISK" 2>/dev/null)
-  ask "ERASE $DISK?" "EVERYTHING on this drive will be destroyed:\n\n$detail\n\nAll partitions, all operating systems, all files on it." \
-      --defaultno --yes-button "Erase it" --no-button "Pick another" || continue
+  other=""
+  lsblk -lno FSTYPE "$DISK" | grep -qiE 'ntfs|bitlocker' && other="\n\nThis drive holds WINDOWS (ntfs/BitLocker). It will be gone."
+  ask "ERASE $DISK?" "EVERYTHING on this drive will be destroyed:\n\n$detail$other\n\nAll partitions, all operating systems, all files on it." \
+      --scrolltext --defaultno --yes-button "Erase it" --no-button "Pick another" || continue
   c=$(input "Confirm erase" "Type the drive name to confirm:  $(basename "$DISK")") || continue
   [ "$c" = "$(basename "$DISK")" ] && break
   box "Confirm erase" "That didn't match '$(basename "$DISK")'. Nothing was touched."
@@ -264,7 +296,13 @@ ARCH_STATION_USER="$USERNAME" ARCH_STATION_TZ="$TZ_NAME" ARCH_STATION_KEYMAP="$K
 rc=$?
 unset LUKS PW_HASH
 # Evidence on the stick after every run: the hardware report and the installer's log.
-SAVED="$(bash "$HERE/install/diag.sh" save "$([ "$rc" -eq 0 ] && echo installed || echo failed)-$HOST" 2>/dev/null | tail -1)"
+SAVED="$(bash "$HERE/install/diag.sh" save "$([ "$rc" -eq 0 ] && echo installed || echo failed)-$HOST" 2>/dev/null | tail -1)" || SAVED=""
+# A failed install leaves the target mounted and the encrypted volume open: free them, so a
+# second run finds the drive free.
+if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && [ "$rc" -ne 4 ]; then
+  umount -R /mnt 2>/dev/null || true
+  for m in $(lsblk -lnpo NAME,TYPE "$DISK" | awk '$2 == "crypt" { print $1 }'); do cryptsetup close "$m" 2>/dev/null || true; done
+fi
 
 if [ "$rc" -eq 0 ]; then
   if ask "Installed" "The base system is installed on $DISK.\n\nNext:\n  1. Reboot and REMOVE THE STICK when the screen goes dark.\n  2. Type the disk passphrase.\n  3. Log in as '$USERNAME'. The station setup window opens by itself.\n\nIf the screen stays black after the reboot: restart, and in the boot menu\npick 'Arch Linux (safe graphics ...)'. If that does not help, boot the stick,\nstart the installer and choose 'copy its boot logs to the stick'." \
@@ -272,10 +310,31 @@ if [ "$rc" -eq 0 ]; then
     clear; umount -R /mnt 2>/dev/null; reboot
   fi
   clear; echo "Reboot when ready:  reboot"
+elif [ "$rc" -eq 4 ]; then
+  box "Installed, but the station repo was not copied" "The base system is on $DISK and starts, but the setup window will NOT open
+by itself: the repo was not copied into the new system.
+
+After the reboot, log in, open a terminal (Super+Enter) and type:
+  sudo mount LABEL=ARCHSTATION /mnt && cp -r /mnt/arch-station ~ && sudo umount /mnt
+  bash ~/arch-station/install/first-boot.sh
+${SAVED:+
+The log is on the stick: $SAVED}"
+  clear; echo "Reboot when ready:  reboot"; exit 4
+elif [ "$rc" -eq 3 ]; then
+  box "Installed, but the boot check failed" "The system is on $DISK, but its boot files are not complete.
+It will possibly not start: the screen can stay black after the reboot.
+
+$(grep -E 'FAIL|NOT built' /var/log/arch-station-install.log 2>/dev/null | tail -6)
+${SAVED:+The log and a hardware report are on the stick: $SAVED
+}Keep the stick in. Start again with:  bash /s/go"
+  clear; echo "Boot check failed. Log on the stick: ${SAVED:-not saved}   Restart: bash /s/go"; exit 3
 else
   box "Install failed" "The installer stopped with an error (code $rc).
 
-The full log is in /var/log/archinstall/install.log
+Last lines:
+$(tail -8 /var/log/arch-station-install.log 2>/dev/null | noansi | cut -c1-84)
+
+Logs here: /var/log/arch-station-install.log and /var/log/archinstall/install.log
 ${SAVED:+A copy, with a hardware report, is on the stick: $SAVED
 }Look at the last lines on screen, fix the cause, then start again:  bash /s/go"
   clear; echo "Log: /var/log/archinstall/install.log   Restart: bash /s/go"; exit "$rc"

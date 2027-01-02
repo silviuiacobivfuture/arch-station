@@ -32,7 +32,19 @@ log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
 list() { grep -vE '^\s*(#|$)' "$1" | awk '{print $1}'; }
 SECRETS_STAGE=""
-trap 'if [ -n "$SECRETS_STAGE" ]; then rm -rf "$SECRETS_STAGE"; fi' EXIT
+AUR_TMP=""; AUR_CONF=""; CUR_STEP=""
+AUR_FAILED="$HOME/.local/state/arch-station/aur-failed"
+on_exit() {
+  local rc=$?
+  if [ -n "$SECRETS_STAGE" ]; then rm -rf "$SECRETS_STAGE"; fi
+  if [ -n "$AUR_TMP" ]; then rm -rf "$AUR_TMP"; fi
+  if [ -n "$AUR_CONF" ]; then rm -f "$AUR_CONF"; fi
+  if [ "$rc" -ne 0 ] && [ -n "$CUR_STEP" ]; then
+    printf '\n\033[1;31mxx  FAILED step: %s (code %s)\033[0m\n' "$CUR_STEP" "$rc"
+    echo "    The lines above give the cause. Run bootstrap.sh again: it continues at this step."
+  fi
+}
+trap on_exit EXIT
 
 [ "$(id -u)" -ne 0 ] || { echo "run as your user, not root (sudo is used where needed)"; exit 1; }
 [ -f /etc/arch-release ] || { echo "this is meant for Arch Linux"; exit 1; }
@@ -71,7 +83,7 @@ step_aur() {
   fi
   # Build on disk, not in /tmp: /tmp is RAM-backed with a per-user quota, and large
   # packages (google-cloud-cli) overflow it on machines with less memory.
-  mkdir -p "$HOME/.cache"; tmp="$(mktemp -d -p "$HOME/.cache" aur-build.XXXXXX)"
+  mkdir -p "$HOME/.cache"; tmp="$(mktemp -d -p "$HOME/.cache" aur-build.XXXXXX)"; AUR_TMP="$tmp"
   # makepkg calls `sudo -k`, which drops the cached password: every package would ask again,
   # and an unattended prompt times out mid-run. For this step only, plain sudo (user-level
   # makepkg.conf, created here and removed after; an existing one is left alone).
@@ -79,17 +91,19 @@ step_aur() {
   if [ ! -e "$mkconf" ]; then
     mkdir -p "$(dirname "$mkconf")"
     printf '%s\n' '# temporary, written by arch-station bootstrap step "aur"' 'PACMAN_AUTH=(sudo)' > "$mkconf"
-    own_conf=1
+    own_conf=1; AUR_CONF="$mkconf"
   fi
-  local rc=0
+  # One package that does not build (upstream defect) must not stop the rest of the setup:
+  # the failed names are recorded, shown at the end, and tried again by the next run.
+  mkdir -p "$(dirname "$AUR_FAILED")"; : > "$AUR_FAILED"
   for p in "${pkgs[@]}"; do
     if pacman -Qq "$p" >/dev/null 2>&1; then echo "  $p already installed"; continue; fi
     git clone --depth 1 "https://aur.archlinux.org/$p.git" "$tmp/$p" \
-      && (cd "$tmp/$p" && makepkg -si --noconfirm --needed -r) || { rc=1; warn "AUR: $p failed"; }
+      && (cd "$tmp/$p" && makepkg -si --noconfirm --needed -r) || { echo "$p" >> "$AUR_FAILED"; warn "AUR: $p failed"; }
   done
-  [ -n "$own_conf" ] && rm -f "$mkconf"
-  rm -rf "$tmp"
-  return "$rc"
+  if [ -n "$own_conf" ]; then rm -f "$mkconf"; fi
+  rm -rf "$tmp"; AUR_TMP=""; AUR_CONF=""
+  [ -s "$AUR_FAILED" ] || rm -f "$AUR_FAILED"
 }
 
 step_flatpak() {
@@ -314,6 +328,10 @@ step_tailnet() {
 step_finish() {
   log "done"
   [ -d "$BACKUP" ] && echo "  Replaced files were backed up to $BACKUP"
+  if [ -s "$AUR_FAILED" ]; then
+    warn "AUR packages that did NOT build: $(paste -sd' ' "$AUR_FAILED")"
+    echo "    The rest is installed. Try them again later:  ~/arch-station/bootstrap.sh aur"
+  fi
   cat <<MSG
   - Log out and back in (Super+Shift+e) so i3, the bar, fonts and the docker group apply.
   - Night light: Super+n   Drop-down terminal: Super+\`   Lock: Super+Escape   Power menu: Super+Shift+Escape
@@ -329,14 +347,14 @@ if [ "${1:-}" = --fresh ]; then rm -f "$PROGRESS"; shift; fi
 if [ $# -gt 0 ]; then
   for s in "$@"; do
     declare -F "step_$s" >/dev/null || { echo "unknown step '$s'. steps: ${STEPS[*]}"; exit 1; }
-    "step_$s"
+    CUR_STEP="$s"; "step_$s"; CUR_STEP=""
   done
 else
   mkdir -p "$(dirname "$PROGRESS")"
   [ -s "$PROGRESS" ] && log "continuing the run that stopped (done: $(paste -sd' ' "$PROGRESS")); --fresh starts over"
   for s in "${STEPS[@]}"; do
     if [ "$s" != finish ] && grep -qx "$s" "$PROGRESS" 2>/dev/null; then echo "  step $s: done in the earlier run, skipped"; continue; fi
-    "step_$s"
+    CUR_STEP="$s"; "step_$s"; CUR_STEP=""
     echo "$s" >> "$PROGRESS"
   done
   rm -f "$PROGRESS"
