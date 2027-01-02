@@ -92,6 +92,19 @@ station verify       # every package, file, service and the firewall, PASS/FAIL
 Any step can be re-run alone: `station bootstrap dotfiles`, `station bootstrap services`, ...
 Steps: `packages aur flatpak vscode dotfiles system services desktop secrets personal vpn tailnet finish`.
 
+## Black screen after the install: where it stops tells the cause
+
+| What you see after the restart | Cause | Fix |
+|---|---|---|
+| No maker logo, nothing at all | the machine, not the install | power off fully (hold the button 10 s), start again |
+| Logo, then black or "no boot device", no boot menu | Secure Boot is ON (the firmware refuses the boot loader), or the firmware lost its boot entry | firmware (F2 on Dell): Secure Boot OFF. The installer now stops when it is ON, and it adds the fallback boot loader |
+| Boot menu shows, then black before the passphrase question | the graphics driver fails at kernel mode-setting (NVIDIA on the open driver, a very new Intel or AMD chip) | pick **Arch Linux (safe graphics ...)**: it starts a text console. NVIDIA: install with the NVIDIA driver choice. New chip: pick the `linux` entry, not `linux-lts` |
+| Passphrase accepted, then black, no login screen | the login screen (LightDM) or Xorg fails | `Ctrl+Alt+F2`, log in, `systemctl status lightdm`; or the safe graphics entry |
+| The installer did not list your drive, or listed only a second drive | storage mode RAID (Intel RST/VMD), the Dell factory setting | firmware: Storage -> AHCI/NVMe. The installer now explains it |
+
+In every case the proof is in the logs: boot the stick, `bash /s/go`, choose **copy its boot
+logs to the stick**, and read `install-logs/<time>-rescue/summary.txt`.
+
 ## Troubleshooting
 
 | Problem | Fix |

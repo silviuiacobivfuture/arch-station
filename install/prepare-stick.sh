@@ -27,8 +27,10 @@ DEV="${1:-}"
 [ -b "$DEV" ] || { echo "usage: sudo $0 /dev/sdX   (see lsblk)"; exit 1; }
 # tools/stick-test.sh builds on a loop device (a file), and only there is a non-USB disk accepted.
 if [[ "${STICK_TEST_LOOP:-}" = 1 && "$DEV" = /dev/loop* ]]; then :
-else [ "$(lsblk -dno TRAN "$DEV")" = "usb" ] || { echo "$DEV is not a USB device — refusing."; exit 1; }; fi
-[ "$(lsblk -dno TYPE "$DEV")" = "disk" ] || { echo "$DEV is not a whole disk (give /dev/sdX, not a partition)."; exit 1; }
+else
+  [ "$(lsblk -dno TRAN "$DEV")" = "usb" ] || { echo "$DEV is not a USB device — refusing."; exit 1; }
+  [ "$(lsblk -dno TYPE "$DEV")" = "disk" ] || { echo "$DEV is not a whole disk (give /dev/sdX, not a partition)."; exit 1; }
+fi
 # Never the disk that holds the running system, this repo or the download cache.
 for keep in / /boot /home "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; do
   src="$(findmnt -no SOURCE -T "$keep" 2>/dev/null | head -1 || true)"

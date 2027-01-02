@@ -110,7 +110,7 @@ wifi_connect() {
   choice=$(menu "Wi-Fi" "Pick your network (signal: more * is stronger)." "${nets[@]}") || return 1
   if [ "$choice" = "[hidden]" ]; then
     ssid=$(input "Hidden network" "Network name (SSID):") || return 1
-    pw=$(secret "Hidden network" "Password for '$ssid' (leave empty if open):") || return 1
+    pw=$(input "Hidden network" "Password for '$ssid' (leave empty if open). It is shown: the keyboard layout is still US here.") || return 1
     info "Wi-Fi" "Connecting to $ssid..."
     if [ -n "$pw" ]; then iwctl --passphrase "$pw" station "$dev" connect-hidden "$ssid" >/dev/null 2>&1
     else iwctl station "$dev" connect-hidden "$ssid" >/dev/null 2>&1; fi
@@ -119,7 +119,7 @@ wifi_connect() {
     if [ "${SEC[$ssid]}" = open ]; then
       info "Wi-Fi" "Connecting to $ssid..."; iwctl station "$dev" connect "$ssid" >/dev/null 2>&1
     else
-      pw=$(secret "Wi-Fi" "Password for '$ssid':") || return 1
+      pw=$(input "Wi-Fi" "Password for '$ssid'. It is shown: the keyboard layout is still US here.") || return 1
       info "Wi-Fi" "Connecting to $ssid..."; iwctl --passphrase "$pw" station "$dev" connect "$ssid" >/dev/null 2>&1
     fi
   fi

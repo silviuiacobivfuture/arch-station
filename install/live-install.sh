@@ -151,6 +151,13 @@ else
   echo "==> archinstall: partitioning, encrypting and installing (output below)"
 fi
 
+# An ISO that is some months old has an old package keyring: the install then stops at
+# "invalid or corrupted package (PGP signature)". The clock must be right for that too.
+timedatectl set-ntp true 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do timedatectl show -p NTPSynchronized --value 2>/dev/null | grep -qx yes && break; sleep 1; done
+timedatectl show -p NTPSynchronized --value 2>/dev/null | grep -qx yes || echo "!!  The clock is not synchronised (date: $(date)). A wrong clock makes downloads fail."
+pacman -Sy --noconfirm --needed archlinux-keyring >/dev/null 2>&1 || echo "!!  Could not refresh the package keyring (continuing with the ISO's own)."
+
 ai_rc=0
 archinstall --config "$WORK/config.json" --creds "$WORK/creds.json" "${AI_ARGS[@]}" >&3 2>&4 || ai_rc=$?
 rm -f "$WORK/creds.json"
