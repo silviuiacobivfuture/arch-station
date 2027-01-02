@@ -46,7 +46,7 @@ echo "==> build the stick on $LOOP"
 STICK_TEST_LOOP=1 CONFIRMED_DEV="$(basename "$LOOP")" WITH_POPOS=none SKIP_UBUNTU=1 \
   bash "$T/repo/install/prepare-stick.sh" "$LOOP"
 partprobe "$LOOP" 2>/dev/null || true; udevadm settle 2>/dev/null || true
-part() { local p; for p in $(lsblk -lnpo NAME "$LOOP" | tail -n +2); do [ "$(blkid -s LABEL -o value "$p")" = "$1" ] && echo "$p"; done; }
+part() { local p; for p in $(lsblk -lnpo NAME "$LOOP" | tail -n +2); do if [ "$(blkid -s LABEL -o value "$p" 2>/dev/null)" = "$1" ]; then echo "$p"; fi; done; }
 P1="$(part Ventoy)"; P2="$(part VTOYEFI)"; P3="$(part ARCHSTATION)"
 chk "build: three partitions (Ventoy, VTOYEFI, ARCHSTATION)" test -n "$P1" -a -n "$P2" -a -n "$P3"
 look() {  # look <partition> <command...>: run it with the partition mounted read-only at $T/l
@@ -93,14 +93,14 @@ chk "second run: Ventoy current" has 'Ventoy +current'
 
 echo "==> 4. a damaged ISO is found and downloaded again"
 mkdir -p "$T/l"; mount "$P1" "$T/l"
-ISO="$(ls "$T/l"/archlinux-*.iso)"
+ISO="$(find "$T/l" -maxdepth 1 -name 'archlinux-*.iso' | head -1)"
 printf 'damage' | dd of="$ISO" bs=1 seek=4096 conv=notrunc status=none; sync; umount "$T/l"
 run 0 --yes
 chk "damaged ISO: reported"             has 'was damaged'
 chk "damaged ISO: replaced, checksum good" has 'Arch ISO +updated .*checksum good'
 
 echo "==> 5. an unknown layout gives the rebuild verdict"
-fatlabel "$P2" NOTVENTOY >/dev/null 2>&1; udevadm settle 2>/dev/null || true
+fatlabel "$P2" NOTVENTOY >/dev/null 2>&1 || true; udevadm settle 2>/dev/null || true
 run 2 --yes
 chk "layout: REBUILD lines"        has 'Ventoy +REBUILD'
 chk "layout: verdict says NECESSARY" has 'Rebuild from scratch: NECESSARY'
