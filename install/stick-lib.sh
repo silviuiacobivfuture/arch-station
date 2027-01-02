@@ -38,6 +38,20 @@ part_by_label() {
   return 0
 }
 
+# ventoy_on_disk <VTOYEFI partition>: the Ventoy version installed on the stick, "?" if unknown.
+# Ventoy records it in its own boot configuration (grub/grub.cfg: set VENTOY_VERSION="...").
+ventoy_on_disk() {
+  local m v=""
+  m="$(mktemp -d)"
+  if mount -o ro "$1" "$m" 2>/dev/null; then
+    v="$(sed -n 's/^ *set VENTOY_VERSION="\([^"]*\)".*/\1/p' "$m/grub/grub.cfg" 2>/dev/null | head -1)"
+    [ -n "$v" ] || v="$(tr -d '\r\n ' < "$m/ventoy/version" 2>/dev/null || true)"
+    umount "$m"
+  fi
+  rmdir "$m" 2>/dev/null || true
+  echo "${v:-?}"
+}
+
 # ventoy_latest: the newest Ventoy release number
 ventoy_latest() {
   curl -fsSL -m 20 https://api.github.com/repos/ventoy/Ventoy/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p'

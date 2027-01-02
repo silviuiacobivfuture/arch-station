@@ -174,7 +174,7 @@ if [ -n "$(ls "/sys/class/block/${P1##*/}/holders" 2>/dev/null)" ]; then
   rest skipped "the running system was started from this stick, and that locks the ISO partition. Run the update from an installed Linux: sudo bash <stick>/update"
   exit 0
 fi
-TMP="$(mktemp -d /tmp/stick-update.XXXXXX)"; CLEAN+=("$TMP"); M1="$TMP/iso"; mkdir -p "$M1" "$TMP/efi"
+TMP="$(mktemp -d /tmp/stick-update.XXXXXX)"; CLEAN+=("$TMP"); M1="$TMP/iso"; mkdir -p "$M1"
 MOUNTED=0
 cleanup_mounts() { sync; [ "$MOUNTED" = 1 ] && umount "$M1" 2>/dev/null; MOUNTED=0; true; }
 # A desktop mounts the stick by itself. Ventoy's updater needs the partition free.
@@ -194,10 +194,7 @@ mib()  { echo "$(( $1 / 1048576 )) MiB"; }
 on_stick() { find "$M1" -maxdepth 1 -name "$1" -printf '%f\n' | sort | tail -1; }
 # shellcheck disable=SC1091
 . "$HERE/install/versions.env"
-vnow="?"
-if mount -o ro "$P2" "$TMP/efi" 2>/dev/null; then
-  vnow="$(tr -d '\r\n ' < "$TMP/efi/ventoy/version" 2>/dev/null || echo '?')"; umount "$TMP/efi"
-fi
+vnow="$(ventoy_on_disk "$P2")"
 vnew="${VENTOY_VERSION:-latest}"
 if [ "$MODE" = latest ] || [ "$vnew" = latest ]; then vnew="$(ventoy_latest || true)"; fi
 [ "$MODE" = latest ] && export ARCH_ISO=latest
@@ -252,8 +249,12 @@ else
   cleanup_mounts
   if (cd "$vdir" && printf 'y\n' | ./Ventoy2Disk.sh -u "$DEV" >"$TMP/ventoy.log" 2>&1); then vrc=0; else vrc=$?; fi
   partprobe "$DEV" 2>/dev/null || true; udevadm settle 2>/dev/null || sleep 2
-  vgot="?"
-  if mount -o ro "$P2" "$TMP/efi" 2>/dev/null; then vgot="$(tr -d '\r\n ' < "$TMP/efi/ventoy/version" 2>/dev/null || echo '?')"; umount "$TMP/efi"; fi
+  vgot="$(ventoy_on_disk "$P2")"
+  # Ventoy's updater unmounts every partition of the stick, ARCHSTATION too: mount it again.
+  P3="$(part_by_label "$DEV" ARCHSTATION)"
+  if [ -n "${P3_MP:-}" ] && [ -n "$P3" ] && ! findmnt -rno TARGET -S "$P3" >/dev/null 2>&1; then
+    mount "$P3" "$P3_MP" 2>/dev/null || warn "the ARCHSTATION partition is no longer mounted at $P3_MP: mount it again before the next command."
+  fi
   if [ "$vrc" = 0 ] && [ "$vgot" = "$vnew" ]; then
     rep "Ventoy" updated "$vnow -> $vnew"
   else

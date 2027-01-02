@@ -52,7 +52,7 @@ chk "build: three partitions (Ventoy, VTOYEFI, ARCHSTATION)" test -n "$P1" -a -n
 look() {  # look <partition> <command...>: run it with the partition mounted read-only at $T/l
   local p="$1" rc=0; shift; mkdir -p "$T/l"; mount -o ro "$p" "$T/l"; "$@" || rc=$?; umount "$T/l"; return "$rc"
 }
-vver() { tr -d '\r\n ' < "$T/l/ventoy/version"; }
+vver() { sed -n 's/^ *set VENTOY_VERSION="\([^"]*\)".*/\1/p' "$T/l/grub/grub.cfg" | head -1; }
 chk "build: Ventoy $VOLD on the stick" test "$(look "$P2" vver)" = "$VOLD"
 chk "build: Arch ISO on the stick" look "$P1" sh -c "ls $T/l/archlinux-*.iso"
 chk "build: boot menu is valid JSON" look "$P1" python3 -c "import json; json.load(open('$T/l/ventoy/ventoy.json'))"
@@ -75,6 +75,7 @@ chk "check: repo on the stick is the same" test "$(head_on_stick)" = "$OLDER"
 
 echo "==> 2. update: repo swap, Ventoy in place, ISO kept"
 run 0 --yes
+chk "update: ARCHSTATION is mounted again after the Ventoy update" test -s "$S/update"
 chk "update: repo is the newest commit" test "$(head_on_stick)" = "$NEWEST"
 chk "update: personal/ was kept"        test "$(cat "$S/arch-station/personal/marker.txt")" = keep-me
 chk "update: no leftover .new/.old"     test ! -e "$S/arch-station.new" -a ! -e "$S/arch-station.old"
