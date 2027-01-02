@@ -2,6 +2,7 @@ name: vm-test
 # The full install test (tools/vm-test.sh) on a GitHub runner: Arch live ISO -> install ->
 # bootstrap -> verify, in a KVM virtual machine. It takes 1 to 2 hours, so it runs only on
 # request: from the Actions page, or for a push whose commit message contains [vm-test].
+# [stick-test] in the message runs only the stick test (about 10 minutes).
 on:
   workflow_dispatch:
   push:
@@ -10,7 +11,7 @@ permissions:
 jobs:
   stick-test:
     # Builds a real stick on a disk image and runs the stick updater on it (tools/stick-test.sh).
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[vm-test]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[vm-test]') || contains(github.event.head_commit.message, '[stick-test]')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
