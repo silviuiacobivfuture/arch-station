@@ -59,6 +59,11 @@ fi
 step "3/7  Personal overlay and secrets"
 if [ -d "$ROOT/personal" ]; then
   ok "personal/ present: $(find "$ROOT/personal" -type f | wc -l) files (private bindings, aliases, git identity, VPN toggle)"
+  # Extensions first (docs/extensions.md): a changed one makes the sealed archive stale, below.
+  if [ -f "$ROOT/personal/extensions.txt" ]; then
+    bash "$ROOT/tools/ext.sh" fetch | sed 's/^/    /'; [ "${PIPESTATUS[0]}" = 0 ] || die "the extensions were not fetched (above): nothing was built"
+    ok "extensions locked: $(awk '$1=="ext" {printf "%s ", $2}' "$ROOT/personal/extensions.lock")"
+  fi
   S="$ROOT/personal/secrets.tar.gpg"
   MC="$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf"
   if [ ! -f "$S" ]; then

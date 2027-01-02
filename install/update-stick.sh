@@ -67,6 +67,19 @@ finish() {
 trap finish EXIT
 trap 'echo; warn "interrupted"; exit 130' INT TERM
 
+# api_refused <new repo>: the extensions carried on the stick (unsealed overlay) whose REQUIRES
+# does not accept the new repo's STATION_API (docs/extensions.md). A sealed overlay is checked at bootstrap.
+api_refused() {
+  local api e req bad=""
+  api="$(tr -dc 0-9 < "$1/STATION_API" 2>/dev/null || true)"
+  for e in "$MP/arch-station/personal/extensions"/*/extension.env; do
+    [ -f "$e" ] || continue
+    req="$(sed -n 's/^REQUIRES=//p' "$e" | tr -d "\"'")"
+    case " $req " in *" ${api:-none} "*) ;; *) bad="$bad $(basename "$(dirname "$e")")" ;; esac
+  done
+  echo "${bad# }"
+}
+
 reach() { ERR="$(curl -fsSI -m 10 -o /dev/null "$1" 2>&1)" || { ERR="${ERR##*curl: }"; return 1; }; }
 
 if [ "$STAGE" = 1 ]; then
@@ -107,9 +120,13 @@ if [ "$STAGE" = 1 ]; then
     rep "repo (installer)" skipped "would change ${was:0:7} -> ${now:0:7} ($br)"
     # The plan below must use the pins of the new repo: fetch it into RAM, not onto the stick.
     if git clone -q --depth 1 -b "$br" "$url" "$WORK/new" 2>/dev/null; then NEW="$WORK/new"
+      bad="$(api_refused "$WORK/new")"
+      [ -z "$bad" ] || warn "the new repo does not accept the extensions on the stick ($bad): the update would keep the old copy"
     else warn "the new repo did not download: the plan below uses the versions pinned on the stick"; fi
   elif ! git clone -q --depth 1 -b "$br" "$url" "$WORK/new"; then
     rep "repo (installer)" failed "git clone of $url ($br) failed. The old copy stays."
+  elif bad="$(api_refused "$WORK/new")" && [ -n "$bad" ]; then
+    rep "repo (installer)" failed "the new repo's station API does not accept the extensions on the stick ($bad). The old copy stays. Update the extensions first (station ext fetch, then station stick -> refresh)."
   else
     need="$(du -sb "$WORK/new" | cut -f1)"; pers=0
     [ -d "$MP/arch-station/personal" ] && pers="$(du -sb "$MP/arch-station/personal" | cut -f1)"
