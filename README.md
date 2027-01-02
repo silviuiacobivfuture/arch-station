@@ -15,6 +15,7 @@ gitignored `personal/` overlay that travels on the USB stick next to the repo
 (see [Personal overlay and secrets](#personal-overlay-and-secrets)).
 
 **Docs:** [good to know](docs/good-to-know.md) · [toolbox cheat sheet](docs/cheatsheet.md) ·
+[extensions](docs/extensions.md) ·
 [install from USB](docs/usb-install.md) · [Moonlight tuning](docs/moonlight-tuning.md) ·
 [microphone in Moonlight](docs/netmic.md).
 On the machine, `station` lists the repo commands.
@@ -34,6 +35,7 @@ On the machine, `station` lists the repo commands.
 | Check this machine matches the repo | `station verify` |
 | Update everything (weekly) | `update` (= `station update`): Arch news, then repo + AUR + Flatpak |
 | Test the whole install without a spare laptop | `station vm-test` ([details](#test-without-touching-real-hardware)) |
+| Add my own use case (an agent, a toolchain) without a fork | an [extension](docs/extensions.md): declare it in `personal/extensions.txt`, `station ext fetch` |
 | Find a command I forgot | `Ctrl+Shift+Alt+L`, or `tb <words>` in a terminal |
 
 ## What you get
@@ -107,6 +109,7 @@ personal overlay.
 | `station secrets` | re-encrypt SSH keys, VPN configs and Moonlight pairing into `personal/secrets.tar.gpg` |
 | `station verify` | check this machine matches the repo: packages, files, services, firewall (PASS/FAIL) |
 | `station vm-test [verify\|clean] [--window] [--clean]` | full install + bootstrap + checks in a throwaway VM. `--window` shows it, `--clean` deletes everything afterwards, `clean` deletes now |
+| `station ext fetch\|check\|list\|verify\|remove <name>` | [extensions](docs/extensions.md): fetch and lock the declared ones (`--file <list>` for a list in another repo), check the lock offline, list, verify, undo one |
 | `station status` | `git status` and the last 5 commits |
 | `station path` | print the repo path, e.g. `cd "$(station path)"` |
 | `station docs` | read `docs/good-to-know.md` in the terminal |
@@ -174,6 +177,8 @@ Run from the repo root. Each script also explains itself in its header comment.
 | `install/diag.sh gpu\|save\|rescue` | on the live ISO: graphics cards and recommended driver; hardware report + installer log to the stick; boot logs of an installed system to the stick |
 | `install/popos-setup.sh` | on a fresh Pop!_OS (gaming machine): Steam, Lutris, GameMode, MangoHud, Heroic, ProtonUp-Qt |
 | `tools/lint.sh` | what CI runs: bash syntax, shellcheck, Python and JSON syntax, `check-clean.sh` |
+| `tools/ext.sh` | the extensions behind `station ext` (with `tools/ext-lib.sh`, `tools/ext-apply.sh`) |
+| `tools/ext-test.sh` | the extension engine in a sandbox, any Linux, no root (CI runs it) |
 | `sudo install/prepare-stick.sh /dev/sdX` | non-interactive stick build: Ventoy + Arch ISO + Pop!_OS ISOs (`WITH_POPOS=both\|nvidia\|intel\|none`) (+ Ubuntu ISO) + repo. `REFRESH=1` only re-copies the repo |
 | `sudo install/test-stick-in-vm.sh /dev/sdX` | boot the real stick in a VM window (read-only) before using it on hardware |
 | `install/live-install.sh` | run on the Arch live ISO: pre-filled archinstall with disk choice and LUKS |
@@ -275,6 +280,7 @@ partition while one of its ISOs runs, and the report says so.
 | `personal` | `personal/home` → `~`, `personal/system` → `/` |
 | `vpn` | split-tunnel VPN configs (networks from `personal/config.env`) |
 | `tailnet` | join the tailnet if `TAILNET_LOGIN_SERVER` is set |
+| `extensions` | the locked [extensions](docs/extensions.md) of the overlay, in order; a refused one is skipped and reported |
 | `finish` | summary |
 
 Files that would be overwritten and differ are saved to
@@ -339,6 +345,8 @@ personal/
 ├── home.list home/  # personal files under ~ (private i3 bindings, .bashrc.local, .ssh/config, *.env)
 ├── system.list system/
 ├── services.txt     # personal units to enable (same format as services.txt)
+├── extensions.txt   # extensions to apply (docs/extensions.md); station ext fetch writes
+├── extensions.lock  #   the lock and extensions/<name>/ (their files, pinned by hash)
 └── secrets.tar.gpg  # SSH keys, VPN configs, Moonlight pairing (station secrets)
 ```
 
@@ -402,7 +410,10 @@ install/              # USB stick + installer: make-stick.sh, prepare-stick.sh, 
                       # disk-layout.py, archinstall.json, test-stick-in-vm.sh
 tools/                # capture, check-clean, make-secrets, vm-test, vm-verify, vpn-split-tunnel,
                       # moonlight-settings, render-cheatsheet, hooks/pre-commit
-docs/                 # good-to-know.md, cheatsheet.md (generated), usb-install.md, moonlight-tuning.md
+docs/                 # good-to-know.md, cheatsheet.md (generated), usb-install.md, moonlight-tuning.md,
+                      # extensions.md
+examples/extensions/  # example extensions: hello (the test fixture), office-box
+STATION_API           # the extension API version (docs/extensions.md); CHANGELOG.md says what changed
 .claude/commands/     # /make-stick for Claude Code; CLAUDE.md = rules for agents in this repo
 personal.example/     # template for the gitignored personal/ overlay
 cache/                # downloaded ISOs (gitignored)
