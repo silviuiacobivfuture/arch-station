@@ -1,7 +1,14 @@
-# arch-station
+# workstation-wizard
 
-Arch Linux + i3 workstation, as code. One repo rebuilds the whole station (packages,
-dotfiles, system tuning, services) on a fresh machine, from a bootable USB stick.
+A workstation from one USB stick. The stick's boot menu asks what the machine is for:
+
+| Boot entry | Result |
+|---|---|
+| **Dev machine** | Arch Linux + i3, as code: this repo rebuilds the whole station (packages, dotfiles, system tuning, services) on a fresh machine |
+| **Gaming machine** | Pop!_OS, with a setup script for the game launchers and tools |
+
+The installed dev machine, its folder (`~/arch-station`), its command (`station`) and the
+stick's partition label (`ARCHSTATION`) keep the name "station".
 
 The repo is **generic**: it holds no names, hosts, IPs, keys or VPN configs. Those live in a
 gitignored `personal/` overlay that travels on the USB stick next to the repo
@@ -258,7 +265,7 @@ Files that would be overwritten and differ are saved to
 ### On an existing Arch install
 
 ```bash
-gh repo clone silviuiacobivfuture/arch-station ~/arch-station
+gh repo clone silviuiacobivfuture/workstation-wizard ~/arch-station
 ~/arch-station/bootstrap.sh
 ```
 

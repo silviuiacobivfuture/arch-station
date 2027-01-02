@@ -33,7 +33,7 @@ for t in curl sha256sum lsblk findmnt tar; do command -v "$t" >/dev/null || die 
 if [ "$STAGE" = 1 ]; then
   # Which stick: the one this script was started from.
   PART="$(findmnt -no SOURCE -T "${BASH_SOURCE[0]}" 2>/dev/null || true)"
-  [ -b "$PART" ] && [ "$(lsblk -no LABEL "$PART" | head -1)" = ARCHSTATION ] \
+  [ -b "$PART" ] && [ "$(blkid -s LABEL -o value "$PART" 2>/dev/null)" = ARCHSTATION ] \
     || die "start this from the stick:  sudo bash <stick>/update   (on the live ISO: bash /s/update)"
   DEV="/dev/$(lsblk -no PKNAME "$PART" | head -1)"
   curl -fsI -m 10 https://github.com >/dev/null 2>&1 || die "no internet (Wi-Fi on the live ISO: iwctl)"
@@ -83,7 +83,7 @@ DEV="${STICK_DEV:?}"
 P1="$(lsblk -lnpo NAME "$DEV" | sed -n 2p)"; P2="$(lsblk -lnpo NAME "$DEV" | sed -n 3p)"
 LIVE=0; [ -d /run/archiso ] && LIVE=1   # the Arch live ISO: its own ISO file must stay
 TMP="$(mktemp -d /tmp/stick-update.XXXXXX)"
-M1="$(findmnt -nro TARGET -S "$P1" | head -1)"; OWN=0
+M1="$(findmnt -nro TARGET -S "$P1" | head -1 || true)"; OWN=0
 if [ -z "$M1" ]; then
   M1="$TMP/iso"; mkdir -p "$M1"
   if ! mount "$P1" "$M1" 2>/dev/null; then
