@@ -87,6 +87,8 @@ fi
 VSOCK_CID=3
 SSH=(ssh -i "$W/id_test" -o ProxyCommand="/usr/lib/systemd/systemd-ssh-proxy vsock/$VSOCK_CID 22" -o ProxyUseFdpass=yes
      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 "dev@vsock/$VSOCK_CID")
+SSH_TCP=(ssh -i "$W/id_test" -p "$SSH_PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
+         -o ConnectTimeout=5 dev@127.0.0.1)
 # shellcheck disable=SC2054
 QEMU_COMMON=(-enable-kvm -cpu host -m 6144 -smp 4 -machine q35
   -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE"
@@ -134,14 +136,20 @@ boot_disk() {
     -device vhost-vsock-pci,guest-cid=$VSOCK_CID \
     -serial file:"$W/serial-disk.log" "${bg[@]}" -pidfile "$W/qemu.pid" &
   [ "$WINDOW" = 1 ] || wait $!
-  if [ "$LUKS" = 1 ] || [ -f "$W/luks" ]; then
-    local t=0
-    until "${SSH[@]}" true 2>/dev/null; do
-      [ $(( t % 15 )) -eq 10 ] && { type_passphrase || true; }
-      sleep 5; t=$((t+5)); [ $t -lt 300 ] || die "encrypted system did not come up on ssh (see $W/serial-disk.log)"
-    done
-  fi
-  wait_ssh 300 || die "installed system did not come up on ssh (see $W/serial-disk.log)"
+  local t=0 luks=0
+  if [ "$LUKS" = 1 ] || [ -f "$W/luks" ]; then luks=1; fi
+  until "${SSH[@]}" true 2>/dev/null; do
+    # Where the host has no working vsock (a container, a CI runner), the forwarded port does the job.
+    if "${SSH_TCP[@]}" true 2>/dev/null; then
+      SSH=("${SSH_TCP[@]}"); log "ssh: vsock not reachable, using the forwarded port $SSH_PORT"; break
+    fi
+    [ "$luks" = 1 ] && [ $(( t % 15 )) -eq 10 ] && { type_passphrase || true; }
+    sleep 5; t=$((t+5))
+    if [ $t -ge 300 ]; then
+      screenshot "$W/boot-fail.png" || true
+      die "installed system did not come up on ssh (screen: $W/boot-fail.png or .ppm, serial: $W/serial-disk.log)"
+    fi
+  done
 }
 
 phase_install() {

@@ -37,6 +37,7 @@ jobs:
       - name: Last lines of the VM logs
         if: always()
         run: |
+          sudo chmod -R a+rX /mnt/vmtest || true
           for f in /mnt/vmtest/vm/serial-install.log /mnt/vmtest/vm/bootstrap.log /mnt/vmtest/vm/serial-disk.log /mnt/vmtest/vm/verify.log; do
             echo "::group::$f"; sudo tail -c 12000 "$f" 2>/dev/null || echo "(none)"; echo "::endgroup::"
           done
