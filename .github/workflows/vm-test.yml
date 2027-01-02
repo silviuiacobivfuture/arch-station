@@ -1,0 +1,51 @@
+name: vm-test
+# The full install test (tools/vm-test.sh) on a GitHub runner: Arch live ISO -> install ->
+# bootstrap -> verify, in a KVM virtual machine. It takes 1 to 2 hours, so it runs only on
+# request: from the Actions page, or for a push whose commit message contains [vm-test].
+on:
+  workflow_dispatch:
+  push:
+permissions:
+  contents: read
+jobs:
+  vm-test:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[vm-test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        path: [plain, luks]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space, open KVM and vsock
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo modprobe vhost_vsock
+          sudo chmod 666 /dev/kvm /dev/vhost-vsock
+          df -h / /mnt || true
+          ls -l /dev/kvm /dev/vhost-vsock
+      - name: Run the VM test (${{ matrix.path }})
+        run: |
+          sudo mkdir -p /mnt/vmtest && sudo chmod 777 /mnt/vmtest
+          docker run --rm --device /dev/kvm --device /dev/vhost-vsock \
+            -v "$PWD:/repo" -v /mnt/vmtest:/work -e VMTEST_DIR=/work/vm archlinux:latest bash -c '
+              set -e
+              pacman -Syu --noconfirm --needed qemu-base edk2-ovmf libarchive curl python openssh gnupg git openssl >/work/pacman.log 2>&1 || { tail -30 /work/pacman.log; exit 90; }
+              git config --global --add safe.directory "*"
+              cd /repo && tools/vm-test.sh ${{ matrix.path == 'luks' && '--luks' || '' }}'
+      - name: Last lines of the VM logs
+        if: always()
+        run: |
+          for f in /mnt/vmtest/vm/serial-install.log /mnt/vmtest/vm/bootstrap.log /mnt/vmtest/vm/serial-disk.log /mnt/vmtest/vm/verify.log; do
+            echo "::group::$f"; sudo tail -c 12000 "$f" 2>/dev/null || echo "(none)"; echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vm-test-${{ matrix.path }}
+          path: |
+            /mnt/vmtest/vm/*.log
+            /mnt/vmtest/vm/*.png
+            /mnt/vmtest/vm/*.ppm
+          if-no-files-found: ignore
