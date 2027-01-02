@@ -33,7 +33,8 @@ mkdir -p "$T/repo/personal"; echo keep-me > "$T/repo/personal/marker.txt"
 # An older Ventoy for the build: the release before the pinned one.
 # shellcheck disable=SC1091
 . "$ROOT/install/versions.env"
-TAGS="$(curl -fsSL 'https://api.github.com/repos/ventoy/Ventoy/releases?per_page=15' | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')"
+AUTH=(); [ -z "${GH_TOKEN:-}" ] || AUTH=(-H "Authorization: Bearer $GH_TOKEN")
+TAGS="$(curl -fsSL "${AUTH[@]}" 'https://api.github.com/repos/ventoy/Ventoy/releases?per_page=15' | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')"
 VOLD="$( { echo "$TAGS"; echo "$VENTOY_VERSION"; } | sort -Vu | grep -B1 -x -- "$VENTOY_VERSION" | head -1)"
 [ -n "$VOLD" ] && [ "$VOLD" != "$VENTOY_VERSION" ] || { echo "no Ventoy release older than $VENTOY_VERSION found"; exit 1; }
 echo "==> Ventoy for the build: $VOLD (the update must bring it to $VENTOY_VERSION)"

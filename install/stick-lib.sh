@@ -53,8 +53,10 @@ ventoy_on_disk() {
 }
 
 # ventoy_latest: the newest Ventoy release number
+# (from the redirect of the "latest" page: GitHub's API refuses anonymous callers when busy)
 ventoy_latest() {
-  curl -fsSL -m 20 https://api.github.com/repos/ventoy/Ventoy/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p'
+  curl -fsSLI -m 20 -o /dev/null -w '%{url_effective}\n' https://github.com/ventoy/Ventoy/releases/latest \
+    | sed -n 's|.*/releases/tag/v\([0-9][0-9.]*\)$|\1|p'
 }
 
 # ventoy_get <dir> [latest]: download, verify and unpack Ventoy; prints "<version> <unpacked dir>"
