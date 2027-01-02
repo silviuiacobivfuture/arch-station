@@ -2,11 +2,14 @@
 # vm-verify.sh: checks that a machine matches the repo. Runs ON the target as the user
 # (tools/vm-test.sh pipes it over SSH; also usable by hand: bash ~/arch-station/tools/vm-verify.sh).
 # Prints PASS/FAIL lines; exit code = number of failures.
+# VERIFY_NOSUDO=1 (the weekly drift check, `station drift`): skip the checks that need root.
 R="${R:-$HOME/arch-station}"
 fails=0
 pass() { echo "PASS $*"; }
 fail() { echo "FAIL $*"; fails=$((fails+1)); }
 check() { local label="$1"; shift; if "$@" >/dev/null 2>&1; then pass "$label"; else fail "$label"; fi; }
+SUDO=sudo; [ -n "${VERIFY_NOSUDO:-}" ] && SUDO=""
+root_check() { if [ -n "$SUDO" ]; then check "$@"; else echo "SKIP $1 (needs root)"; fi; }
 list() { grep -vE '^\s*(#|$)' "$1" | awk '{print $1}'; }
 
 # packages
@@ -15,12 +18,12 @@ missing=$(for p in $(list "$R/packages/pacman.txt") $(list "$R/packages/aur.txt"
 for a in $(list "$R/packages/flatpak.txt"); do check "flatpak $a" flatpak info "$a"; done
 check "moonlight (native) installed" command -v moonlight
 check "kernel linux-lts installed" pacman -Q linux-lts
-check "boot menu has linux-lts entry" bash -c "sudo bootctl list 2>/dev/null | grep -q 'vmlinuz-linux-lts'"
+root_check "boot menu has linux-lts entry" bash -c "sudo bootctl list 2>/dev/null | grep -q 'vmlinuz-linux-lts'"
 
 # files
 bad=""; while IFS= read -r f; do cmp -s "$R/home/$f" "$HOME/$f" || bad="$bad $f"; done < <(list "$R/home.list")
 [ -z "$bad" ] && pass "dotfiles match repo ($(list "$R/home.list" | wc -l) files)" || fail "dotfiles differ:$bad"
-bad=""; while IFS= read -r f; do sudo cmp -s "$R/system/$f" "/$f" || bad="$bad /$f"; done < <(list "$R/system.list")
+bad=""; while IFS= read -r f; do $SUDO cmp -s "$R/system/$f" "/$f" || bad="$bad /$f"; done < <(list "$R/system.list")
 [ -z "$bad" ] && pass "system files match repo" || fail "system files differ:$bad"
 check "scripts in ~/.local/bin executable" bash -c 'for f in ~/.local/bin/*; do [ -x "$f" ] || exit 1; done'
 
@@ -34,8 +37,8 @@ while IFS= read -r u; do
 done < <(list "$R/services.txt")
 check "user in libvirt group" bash -c "id -nG | grep -qw libvirt"
 check "docker installed but NOT enabled" bash -c '! systemctl is-enabled docker.service'
-check "firewall: input policy drop" bash -c "sudo nft list chain inet filter input | grep -q 'policy drop'"
-check "firewall survives restart" bash -c "sudo systemctl restart nftables && sleep 1 && sudo nft list chain inet filter input | grep -q 'policy drop'"
+root_check "firewall: input policy drop" bash -c "sudo nft list chain inet filter input | grep -q 'policy drop'"
+root_check "firewall survives restart" bash -c "sudo systemctl restart nftables && sleep 1 && sudo nft list chain inet filter input | grep -q 'policy drop'"
 check "power profile rule loaded" test -f /etc/udev/rules.d/99-power-profile.rules
 check "zram swap active" bash -c "swapon --show | grep -q zram"
 
@@ -58,7 +61,7 @@ fi
 # VPN split tunnel (when the overlay configures one)
 if [ -f "$R/personal/config.env" ] && grep -q '^VPN_SPLIT_ROUTES=' "$R/personal/config.env"; then
   for spec in $(. "$R/personal/config.env"; echo "$VPN_SPLIT_ROUTES"); do
-    check "vpn ${spec%%=*}: split tunnel (no redirect-gateway)" bash -c "sudo grep -q '^pull-filter ignore \"redirect-gateway\"' /etc/openvpn/client/${spec%%=*}.conf && ! sudo grep -qE '^\s*redirect-(gateway|private)' /etc/openvpn/client/${spec%%=*}.conf"
+    root_check "vpn ${spec%%=*}: split tunnel (no redirect-gateway)" bash -c "sudo grep -q '^pull-filter ignore \"redirect-gateway\"' /etc/openvpn/client/${spec%%=*}.conf && ! sudo grep -qE '^\s*redirect-(gateway|private)' /etc/openvpn/client/${spec%%=*}.conf"
   done
 fi
 

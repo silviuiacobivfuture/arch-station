@@ -33,6 +33,7 @@ unhook() {  # remove the auto-start, but only the file the installer wrote
 }
 
 [ -f "$DONE" ] && { box "Already done" "The station setup already finished on this machine.\nTo re-apply it:  ~/arch-station/bootstrap.sh"; unhook; exit 0; }
+# shellcheck disable=SC2088  # a path shown to the reader, not expanded
 [ -x "$HERE/bootstrap.sh" ] || [ -f "$HERE/bootstrap.sh" ] || { box "Repo missing" "~/arch-station/bootstrap.sh is not there.\nCopy the repo off the stick (label ARCHSTATION) to ~/arch-station and run this again."; exit 1; }
 
 ask "Welcome" "The base system is installed. Now the station setup installs the rest:

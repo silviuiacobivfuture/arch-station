@@ -44,3 +44,5 @@ Pictures/Wallpapers/series.py
 .config/pipewire/pipewire.conf.d/net-mic.conf
 .config/systemd/user/backup-home.service
 .config/systemd/user/backup-home.timer
+.config/systemd/user/station-verify.service
+.config/systemd/user/station-verify.timer

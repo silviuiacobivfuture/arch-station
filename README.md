@@ -106,6 +106,10 @@ personal overlay.
 | `station profiles` | list the machine profiles in `~/.config/station/profiles.conf` (one `name=/path/to/repo` per line) |
 | `station -p <profile> <command>` | run a command against another profile's repo, e.g. `station -p desk stick` |
 | `station vm-test open` | boot the VM of the last test again, to try it by hand |
+| `station vm-test --luks` | the same test through the encrypted path the guided installer uses (types the disk passphrase at each VM boot) |
+| `station drift` | `verify` without root and with a desktop notification; `station-verify.timer` runs it weekly |
+| `station secure-boot status\|setup` | Secure Boot with your own keys (sbctl) and signed unified kernel images. Not tested on hardware yet |
+| `station tpm-unlock enroll\|remove` | the TPM unlocks the disk at boot; the passphrase stays for recovery. Not tested on hardware yet |
 
 ## Desktop commands
 
@@ -159,7 +163,11 @@ Run from the repo root. Each script also explains itself in its header comment.
 | `tools/moonlight-settings.py export\|apply` | copy Moonlight stream settings between `Moonlight.conf` and `config/moonlight.ini`, without pairing data |
 | `tools/render-cheatsheet.py` | regenerate `docs/cheatsheet.md` from the toolbox sheet |
 | `install/make-stick.sh` | the USB wizard behind `station stick` |
-| `sudo install/prepare-stick.sh /dev/sdX` | non-interactive stick build: Ventoy + Arch ISO (+ Ubuntu ISO) + repo. `REFRESH=1` only re-copies the repo |
+| `sudo bash <stick>/update [latest]` | `install/update-stick.sh`: update an existing stick from the internet without a rebuild (repo, Ventoy, ISOs, boot menu). `latest` takes the newest releases, not the pinned ones |
+| `install/diag.sh gpu\|save\|rescue` | on the live ISO: graphics cards and recommended driver; hardware report + installer log to the stick; boot logs of an installed system to the stick |
+| `install/popos-setup.sh` | on a fresh Pop!_OS (gaming machine): Steam, Lutris, GameMode, MangoHud, Heroic, ProtonUp-Qt |
+| `tools/lint.sh` | what CI runs: bash syntax, shellcheck, Python and JSON syntax, `check-clean.sh` |
+| `sudo install/prepare-stick.sh /dev/sdX` | non-interactive stick build: Ventoy + Arch ISO + Pop!_OS ISOs (`WITH_POPOS=both\|nvidia\|intel\|none`) (+ Ubuntu ISO) + repo. `REFRESH=1` only re-copies the repo |
 | `sudo install/test-stick-in-vm.sh /dev/sdX` | boot the real stick in a VM window (read-only) before using it on hardware |
 | `install/live-install.sh` | run on the Arch live ISO: pre-filled archinstall with disk choice and LUKS |
 | `install/disk-layout.py <disk> luks\|plain` | print archinstall's disk layout for one disk (used by the two above) |
@@ -178,19 +186,51 @@ Run from the repo root. Each script also explains itself in its header comment.
    seconds or does a **full build** (wipe, Ventoy, the pinned Arch ISO, optional Ubuntu
    ISO, repo + encrypted personal archive). It can boot the finished stick in a VM.
    Or run `claude` in the repo and type `/make-stick`.
-2. **On the target machine** (F2: Secure Boot off, UEFI mode; F12: boot the stick, pick the Arch ISO):
+2. **On the target machine** (F2: Secure Boot off, UEFI mode; F12: boot the stick). The stick's
+   boot menu asks what the machine is for:
+
+   | Entry | Result |
+   |---|---|
+   | **Dev machine** | Arch Linux + i3, this station: the steps below |
+   | **Gaming machine** (NVIDIA, or Intel/AMD graphics) | Pop!_OS, its own installer. Afterwards, with the stick plugged in: `bash /media/$USER/ARCHSTATION/gaming` |
+
+   Dev machine, at the root prompt:
    ```bash
    mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
    ```
-   The guided installer asks for the network, hostname, time zone, keyboard, user name and
+   The installer first asks what to do: install, copy the boot logs of an install that shows
+   a black screen to the stick, or update the stick. For an install it asks for the network,
+   hostname, time zone, keyboard, the graphics driver (only when an NVIDIA card is there), user name and
    password, the **disk** (type its name to confirm the wipe) and a **disk encryption
    passphrase** (asked at every boot; lose it and the data is gone). It shows a summary, and
-   only then installs. It checks that the disk is encrypted, then offers to reboot.
+   only then installs. It checks that the disk is encrypted, then offers to reboot. After every
+   run, a hardware report and the installer's log are on the stick in `install-logs/`.
 3. **First login** (i3 session): the station setup window opens by itself and runs
    `bootstrap.sh` (20-30 min; asks for sudo and the secrets passphrase). If it does not open:
    `bash ~/arch-station/install/first-boot.sh`. Log out and back in once, then `station verify`.
 
 Full walkthrough and troubleshooting: [docs/usb-install.md](docs/usb-install.md).
+
+### Update the stick without a rebuild
+
+Plug the stick into any running Linux machine (or boot its Arch entry) and start the update
+from the stick itself:
+
+```bash
+sudo bash /run/media/$USER/ARCHSTATION/update     # on the live ISO: bash /s/update
+```
+
+| Updated | How |
+|---|---|
+| the repo on the stick | fresh clone of its own origin and branch; `personal/` is kept |
+| Ventoy | in place, the ISOs stay |
+| Arch ISO | the version pinned in the updated repo; `update latest` takes the newest release |
+| Pop!_OS and Ubuntu ISOs on the stick | the newest build |
+| boot menu | rewritten |
+
+Not updated: `personal/` and the secrets archive, which come from your machine (`station secrets`,
+then `station stick` -> refresh). From the live ISO booted from the same stick only the repo is
+updated: Ventoy holds the ISO partition while one of its ISOs runs.
 
 ### Bootstrap steps
 

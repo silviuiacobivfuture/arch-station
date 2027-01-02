@@ -1,0 +1,8 @@
+[Unit]
+Description=Check that this machine still matches the station repo
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/station drift
+# A difference is reported by a notification, not by a failed unit.
+SuccessExitStatus=0-255

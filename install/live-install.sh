@@ -13,6 +13,7 @@
 #   ARCH_STATION_HOST, ARCH_STATION_PW_HASH (sha512-crypt), ARCH_STATION_DISK, ARCH_STATION_LUKS_PW
 # Optional, wizard or by hand (defaults in brackets):
 #   ARCH_STATION_USER [dev], ARCH_STATION_TZ [archinstall.json], ARCH_STATION_KEYMAP [archinstall.json]
+#   ARCH_STATION_GFX [open]: "nvidia" also installs NVIDIA's driver (nvidia-open-dkms)
 # Otherwise it asks, and in the archinstall menu you only review and choose "Install".
 set -euo pipefail
 
@@ -163,8 +164,21 @@ for m in /mnt /mnt/archinstall; do
   [ -f "$m/etc/arch-release" ] && { TARGET="$m"; break; }
 done
 
-# First-boot hardening: two known causes of a black screen after the reboot.
+# First-boot hardening: the known causes of a black screen after the reboot.
 if [ -n "$TARGET" ]; then
+  # 0. An NVIDIA card on the open nouveau driver. The wizard detects the card and asks;
+  #    "nvidia" installs NVIDIA's own driver, built for both kernels (dkms). archinstall's
+  #    own driver choice stays "All open-source": its names change between releases.
+  if [ "${ARCH_STATION_GFX:-open}" = nvidia ]; then
+    echo "==> Graphics: installing NVIDIA's driver (nvidia-open-dkms) for linux and linux-lts"
+    if arch-chroot "$TARGET" pacman -S --noconfirm --needed linux-headers linux-lts-headers nvidia-open-dkms nvidia-utils; then
+      # Early mode-setting would load nouveau from the initramfs before NVIDIA's module.
+      sed -i -E '/^HOOKS=/ s/ kms( |\))/\1/' "$TARGET/etc/mkinitcpio.conf"
+      arch-chroot "$TARGET" mkinitcpio -P || echo "!!  mkinitcpio failed: boot the 'safe graphics' entry and run: sudo mkinitcpio -P"
+    else
+      echo "!!  NVIDIA driver not installed (see above). The system keeps the open driver."
+    fi
+  fi
   # 1. LightDM can start before the graphics driver is ready (fast NVMe): it then shows
   #    nothing. With this setting it waits for a graphical seat.
   if [ -f "$TARGET/etc/lightdm/lightdm.conf" ]; then

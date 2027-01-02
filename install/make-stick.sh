@@ -36,7 +36,7 @@ step "2/7  Repo"
 cd "$ROOT"
 if git rev-parse --git-dir >/dev/null 2>&1; then
   timeout 20 git fetch -q 2>/dev/null || warn "could not reach the git server (offline, or not on its tailnet?)"
-  behind=$(git rev-list --count HEAD..@{u} 2>/dev/null || echo 0)
+  behind=$(git rev-list --count "HEAD..@{u}" 2>/dev/null || echo 0)
   [ "$behind" -gt 0 ] && { warn "$behind commit(s) on the git server not pulled yet"; ask "git pull now?" Y && git pull -q --ff-only; }
   ok "on $(git rev-parse --abbrev-ref HEAD) @ $(git log -1 --format='%h %s' | cut -c1-60)"
 fi
@@ -101,8 +101,13 @@ if lsblk -lnpo LABEL "$DEV" | grep -q '^ARCHSTATION$'; then
   echo "    2) Full rebuild: wipe, fresh Ventoy + latest Arch ISO + repo"
   read -r -p "  Choice [1] " m; [ "${m:-1}" = 2 ] || MODE=refresh
 fi
-SKIP_UBUNTU=1
+SKIP_UBUNTU=1 WITH_POPOS=none
 if [ "$MODE" = full ]; then
+  echo "    The stick's boot menu asks what the machine is for. 'Gaming machine' = Pop!_OS:"
+  echo "      1) both Pop!_OS ISOs: NVIDIA + Intel/AMD graphics (+6.6 GB, stick of 16 GB or more)"
+  echo "      2) NVIDIA only (+3.7 GB)     3) Intel/AMD only (+3 GB)     4) none: dev machine only"
+  read -r -p "  Choice [1] " g
+  case "${g:-1}" in 2) WITH_POPOS=nvidia ;; 3) WITH_POPOS=intel ;; 4) WITH_POPOS=none ;; *) WITH_POPOS=both ;; esac
   ask "Also put an Ubuntu 24.04 ISO on it (rescue / other machines, +6 GB download)?" N && SKIP_UBUNTU=0
 fi
 
@@ -112,7 +117,7 @@ echo "    stick:    $DEV  ($(lsblk -dno SIZE,MODEL "$DEV" | xargs))"
 if [ "$MODE" = refresh ]; then
   echo "    action:   refresh the repo on the ARCHSTATION partition (nothing wiped)"
 else
-  echo "    action:   ${R}WIPE THE WHOLE STICK${N}, install Ventoy, Arch ISO$([ $SKIP_UBUNTU = 0 ] && echo ' + Ubuntu ISO'), repo"
+  echo "    action:   ${R}WIPE THE WHOLE STICK${N}, install Ventoy, Arch ISO$([ $WITH_POPOS != none ] && echo " + Pop!_OS ($WITH_POPOS)")$([ $SKIP_UBUNTU = 0 ] && echo ' + Ubuntu ISO'), repo"
 fi
 echo "    repo:     $ROOT  ($(git -C "$ROOT" log -1 --format=%h 2>/dev/null))"
 echo "    personal: $([ -d "$ROOT/personal" ] && echo included || echo none)"
@@ -125,7 +130,7 @@ fi
 
 # 7 ── build + check
 step "7/7  Building"
-sudo env SKIP_UBUNTU="$SKIP_UBUNTU" REFRESH="$([ "$MODE" = refresh ] && echo 1 || echo 0)" \
+sudo env SKIP_UBUNTU="$SKIP_UBUNTU" WITH_POPOS="$WITH_POPOS" REFRESH="$([ "$MODE" = refresh ] && echo 1 || echo 0)" \
      CONFIRMED_DEV="$(basename "$DEV")" "$ROOT/install/prepare-stick.sh" "$DEV"
 
 P="$(lsblk -lnpo NAME,LABEL "$DEV" | awk '$2=="ARCHSTATION"{print $1; exit}')"
@@ -144,9 +149,12 @@ fi
 cat <<MSG
 
 ${G}Done.${N} On the target machine:
-  1. Firmware: Secure Boot OFF, boot the stick in UEFI mode, pick the Arch ISO in Ventoy.
+  1. Firmware: Secure Boot OFF, boot the stick in UEFI mode. The boot menu asks what the
+     machine is for: "Dev machine" (Arch + i3, steps 2-3) or "Gaming machine" (Pop!_OS, its
+     own installer; afterwards: bash /media/\$USER/ARCHSTATION/gaming).
   2. At the root prompt:  mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
      (the Ventoy menu shows this line too). The guided installer does Wi-Fi, disk,
      encryption and the install, then reboots.
-  3. Log in as dev: the station setup window opens by itself and runs bootstrap.sh.
+  3. Log in: the station setup window opens by itself and runs bootstrap.sh.
+  Later, to update the stick without a rebuild:  sudo bash <stick>/update
 MSG

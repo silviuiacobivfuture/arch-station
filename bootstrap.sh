@@ -4,6 +4,11 @@
 #
 #   ~/arch-station/bootstrap.sh            # everything, in order
 #   ~/arch-station/bootstrap.sh dotfiles   # just one step (see STEPS below)
+#   ~/arch-station/bootstrap.sh --fresh    # everything, also after a run that stopped
+#
+# A full run that stops at a failed step continues from that step the next time: the steps
+# that finished are recorded in ~/.local/state/arch-station/bootstrap-progress until a run
+# completes. --fresh forgets that record.
 #
 # Safe to re-run: packages use --needed, files that would be overwritten and differ are
 # saved under ~/.local/state/arch-station/backup-<time>/, services are enable --now.
@@ -319,11 +324,20 @@ step_finish() {
 MSG
 }
 
+PROGRESS="$HOME/.local/state/arch-station/bootstrap-progress"
+if [ "${1:-}" = --fresh ]; then rm -f "$PROGRESS"; shift; fi
 if [ $# -gt 0 ]; then
   for s in "$@"; do
     declare -F "step_$s" >/dev/null || { echo "unknown step '$s'. steps: ${STEPS[*]}"; exit 1; }
     "step_$s"
   done
 else
-  for s in "${STEPS[@]}"; do "step_$s"; done
+  mkdir -p "$(dirname "$PROGRESS")"
+  [ -s "$PROGRESS" ] && log "continuing the run that stopped (done: $(paste -sd' ' "$PROGRESS")); --fresh starts over"
+  for s in "${STEPS[@]}"; do
+    if [ "$s" != finish ] && grep -qx "$s" "$PROGRESS" 2>/dev/null; then echo "  step $s: done in the earlier run, skipped"; continue; fi
+    "step_$s"
+    echo "$s" >> "$PROGRESS"
+  done
+  rm -f "$PROGRESS"
 fi

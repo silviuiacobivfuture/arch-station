@@ -7,8 +7,8 @@ From a blank machine (64 GB+ drive) to this exact station in about 45 minutes: 1
 
 | Partition | Contents |
 |---|---|
-| Ventoy (exFAT, most of the stick) | the Arch ISO pinned in `install/versions.env` (checksum in the repo), optional Ubuntu 24.04 ISO for rescue |
-| `ARCHSTATION` (FAT32, 256 MB) | this repo and `personal/secrets.tar.gpg`. The archive is encrypted and holds your keys **and** your `personal/` overlay, so nothing personal is on the stick in clear |
+| Ventoy (exFAT, most of the stick) | the Arch ISO pinned in `install/versions.env` (checksum in the repo), the newest Pop!_OS ISOs (NVIDIA and Intel/AMD; checksum from Pop!_OS's build service), optional Ubuntu 24.04 ISO for rescue. The boot menu names them by purpose: **Dev machine** (Arch), **Gaming machine** (Pop!_OS) |
+| `ARCHSTATION` (FAT32, 256 MB) | `go`, `update`, `gaming` (the three launchers), `install-logs/` (written by the installer), this repo and `personal/secrets.tar.gpg`. The archive is encrypted and holds your keys **and** your `personal/` overlay, so nothing personal is on the stick in clear |
 
 The Arch ISO boots through Ventoy; the live system then mounts `ARCHSTATION` to get the repo
 (Ventoy locks its own partition while an ISO from it is running, hence the separate one).
@@ -101,11 +101,13 @@ Steps: `packages aur flatpak vscode dotfiles system services desktop secrets per
 | Wi-Fi network not listed / won't connect | *Try again*, or *[hidden]* and type the name; on captive Wi-Fi use a phone hotspot or a cable; *Open a shell* for `iwctl` by hand |
 | `LABEL=ARCHSTATION` mount fails | `lsblk -f` and mount the small FAT32 partition by name: `mount -m -o ro /dev/sdb3 /s` |
 | Black screen after the reboot, no passphrase prompt | restart; in the boot menu pick **Arch Linux (safe graphics ...)**. If the prompt then shows, the graphics driver is the cause: after login run `lspci -k \| grep -A3 -E 'VGA\|3D'` and install the right driver (NVIDIA cards: `nvidia-open`) |
+| Black screen, and "safe graphics" does not help | boot the stick, `bash /s/go`, choose **copy its boot logs to the stick**. It unlocks the installed system, copies the last 3 boots' logs to `install-logs/` on the stick and prints the graphics and login errors |
+| The install itself failed | the installer's log and a hardware report are on the stick: `install-logs/<time>-failed-<host>/` |
 | Passphrase accepted, then a black screen with no login | `Ctrl+Alt+F2`, log in, `systemctl status lightdm`; `sudo systemctl restart lightdm` |
 | Wrong passphrase at boot | it re-asks; check Caps Lock. The layout is the one chosen in the installer |
 | archinstall fails on the disk | `bash /s/go` again; pick the internal drive (`nvme0n1`), never the stick |
 | Setup window didn't open after login | `bash ~/arch-station/install/first-boot.sh` in a terminal (Super+Enter) |
-| bootstrap fails mid-way | fix the cause (often network), re-run the same command: every step is safe to repeat |
+| bootstrap fails mid-way | fix the cause (often network), re-run the same command: it continues from the step that failed (`bootstrap.sh --fresh` starts over) |
 | wrong secrets passphrase | `station bootstrap secrets` to retry just that step |
 | new kernel won't boot | at the boot menu pick **Arch Linux (linux-lts)**, then `downgrade linux` |
 

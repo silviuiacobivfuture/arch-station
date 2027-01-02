@@ -4,9 +4,8 @@
 #
 #   mount -m -o ro LABEL=ARCHSTATION /s && bash /s/go
 #
-# Asks everything up front (network, hostname, time zone, keyboard, user, password, disk,
-# encryption), shows a
-# summary, and only then runs install/live-install.sh unattended with those answers.
+# Asks everything up front (network, hostname, time zone, keyboard, graphics driver, user,
+# password, disk, encryption), shows a summary, and only then runs install/live-install.sh unattended with those answers.
 # Nothing touches a disk before the summary is confirmed. Without whiptail it falls back
 # to live-install.sh's plain prompts.
 set -uo pipefail
@@ -14,6 +13,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # repo root
 # Run from RAM, like live-install.sh: the stick's mountpoint then doesn't matter.
 if [ "$HERE" != /root/arch-station ]; then
+  export ARCH_STATION_STICK="$HERE"   # where the stick's copy is: the stick updater starts there
   rm -rf /root/arch-station
   cp -r "$HERE" /root/arch-station
   exec bash /root/arch-station/install/wizard.sh "$@"
@@ -63,6 +63,17 @@ if [ ! -d /sys/firmware/efi ]; then
 Reboot, open the firmware boot menu (F12 on Dell, F11/F8 on many others) and pick the
 stick's 'UEFI:' entry. Also make sure Secure Boot is OFF."
   clear; exit 1
+fi
+
+# --- what to do: install, or one of the two service jobs ---------------------------------
+JOB=$(menu "What do you want to do?" "This stick installs the dev machine (Arch Linux + i3).
+For a gaming machine, reboot and pick a 'Gaming machine' entry in the stick's boot menu." \
+        install "Install the dev machine on this computer" \
+        rescue  "An install shows a black screen: copy its boot logs to the stick" \
+        update  "Update this stick from the internet (installer, then ISOs where possible)") || { clear; exit 1; }
+if [ "$JOB" = rescue ]; then
+  clear; bash "$HERE/install/diag.sh" rescue
+  echo; echo "Read them on another machine, in install-logs/ on the stick. Back to the installer: bash /s/go"; exit 0
 fi
 
 # --- 1. network ----------------------------------------------------------------------
@@ -118,6 +129,11 @@ until online; do
   esac
 done
 
+if [ "$JOB" = update ]; then
+  clear; bash "${ARCH_STATION_STICK:-/s/arch-station}/install/update-stick.sh"
+  echo; echo "Start the installer again (it now runs the updated copy): bash /s/go"; exit 0
+fi
+
 # --- 2. hostname ---------------------------------------------------------------------
 HOST=arch-station
 while :; do
@@ -144,6 +160,23 @@ while :; do
   KEYMAP="$(cfg_default kb)"
 done
 loadkeys "$KEYMAP" 2>/dev/null || true   # the passwords below are typed with the chosen layout
+
+# Graphics driver: asked only when an NVIDIA card is there. The open driver for NVIDIA
+# (nouveau) is the usual cause of a black screen after the install.
+GFX=open; GFX_NOTE="open drivers (Mesa)"
+if bash "$HERE/install/diag.sh" gpu | grep -q '^nvidia '; then
+  rec="$(bash "$HERE/install/diag.sh" gpu | sed -n 's/^recommended driver: //p')"
+  [ "$rec" = nvidia ] && rec_txt="This card is new enough for NVIDIA's own driver: take it." \
+    || rec_txt="This card is too old for the driver in Arch's repos: keep the open driver.
+If the screen stays black after the install, use the 'safe graphics' boot entry."
+  while :; do
+    GFX=$(whiptail --backtitle "$APP" --title "2/7  Graphics" --default-item "$rec" --menu "This machine has an NVIDIA graphics card.\n\n$rec_txt" "$H" "$W" 2 \
+            nvidia "NVIDIA's driver (nvidia-open, built for both kernels)" \
+            open   "Open driver (nouveau): works on old cards, weak on new ones" 3>&1 1>&2 2>&3) && break
+    quit_or_back
+  done
+  [ "$GFX" = nvidia ] && GFX_NOTE="NVIDIA driver (nvidia-open)" || GFX_NOTE="open driver (nouveau)"
+fi
 
 # --- 3. user + password --------------------------------------------------------------
 USERNAME=dev
@@ -216,6 +249,7 @@ ask "6/7  Summary" "Ready to install. Last chance to stop: nothing has been writ
   Layout       EFI /boot + encrypted ext4 /  (LUKS)
   System       Arch Linux, i3, NetworkManager, PipeWire, systemd-boot
   Time zone    $TZ_NAME, keyboard $KEYMAP
+  Graphics     $GFX_NOTE
 
 After the install: reboot, remove the stick, log in as '$USERNAME'. A setup window opens
 by itself and installs the rest of the station (about 20-30 min)." \
@@ -225,13 +259,15 @@ by itself and installs the rest of the station (about 20-30 min)." \
 clear
 echo "==> 7/7  Installing on $DISK as '$HOST'. This takes about 10 minutes."
 ARCH_STATION_HOST="$HOST" ARCH_STATION_PW_HASH="$PW_HASH" ARCH_STATION_DISK="$DISK" ARCH_STATION_LUKS_PW="$LUKS" \
-ARCH_STATION_USER="$USERNAME" ARCH_STATION_TZ="$TZ_NAME" ARCH_STATION_KEYMAP="$KEYMAP" \
+ARCH_STATION_USER="$USERNAME" ARCH_STATION_TZ="$TZ_NAME" ARCH_STATION_KEYMAP="$KEYMAP" ARCH_STATION_GFX="$GFX" \
   bash "$HERE/install/live-install.sh"
 rc=$?
 unset LUKS PW_HASH
+# Evidence on the stick after every run: the hardware report and the installer's log.
+SAVED="$(bash "$HERE/install/diag.sh" save "$([ "$rc" -eq 0 ] && echo installed || echo failed)-$HOST" 2>/dev/null | tail -1)"
 
 if [ "$rc" -eq 0 ]; then
-  if ask "Installed" "The base system is installed on $DISK.\n\nNext:\n  1. Reboot and REMOVE THE STICK when the screen goes dark.\n  2. Type the disk passphrase.\n  3. Log in as '$USERNAME'. The station setup window opens by itself.\n\nIf the screen stays black after the reboot: restart, and in the boot menu\npick 'Arch Linux (safe graphics ...)'." \
+  if ask "Installed" "The base system is installed on $DISK.\n\nNext:\n  1. Reboot and REMOVE THE STICK when the screen goes dark.\n  2. Type the disk passphrase.\n  3. Log in as '$USERNAME'. The station setup window opens by itself.\n\nIf the screen stays black after the reboot: restart, and in the boot menu\npick 'Arch Linux (safe graphics ...)'. If that does not help, boot the stick,\nstart the installer and choose 'copy its boot logs to the stick'." \
        --yes-button "Reboot now" --no-button "Stay here"; then
     clear; umount -R /mnt 2>/dev/null; reboot
   fi
@@ -240,6 +276,7 @@ else
   box "Install failed" "The installer stopped with an error (code $rc).
 
 The full log is in /var/log/archinstall/install.log
-Look at the last lines on screen, fix the cause, then start again:  bash /s/go"
+${SAVED:+A copy, with a hardware report, is on the stick: $SAVED
+}Look at the last lines on screen, fix the cause, then start again:  bash /s/go"
   clear; echo "Log: /var/log/archinstall/install.log   Restart: bash /s/go"; exit "$rc"
 fi

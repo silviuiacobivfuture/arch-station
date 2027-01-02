@@ -4,9 +4,9 @@
 # Runs inside the VM (fullscreen terminal); vm-test.sh streams the host's log into <log>.
 LOG="${1:-/tmp/bootstrap.log}"
 BRAND="${2:-/tmp/brand.txt}"
-STEPS=(pacman AUR flatpak vscode dotfiles "system files" services desktop "personal overlay" secrets vpn tailnet done)
+STEPS=(pacman AUR flatpak vscode dotfiles "system files" services desktop secrets "personal overlay" vpn tailnet "done")
 NAMES=("System packages" "AUR packages" "Flatpak apps" "VS Code extensions" "Dotfiles" "System files" "Services"
-       "Desktop look & feel" "Personal overlay" "Secrets" "VPN split tunnel" "Tailnet" "Finished")
+       "Desktop look & feel" "Secrets" "Personal overlay" "VPN split tunnel" "Tailnet" "Finished")
 START=$(date +%s)
 C=$'\e[38;5;117m' G=$'\e[38;5;114m' D=$'\e[38;5;240m' W=$'\e[1;97m' Y=$'\e[38;5;222m' R=$'\e[0m'
 
@@ -28,7 +28,7 @@ while :; do
     banner
     printf '\n      %sstation setup%s  %s·%s  %02d:%02d elapsed\n\n' "$W" "$R" "$D" "$R" $((el/60)) $((el%60))
     for i in "${!STEPS[@]}"; do
-      if   [ "$i" -lt "$cur" ] || { [ "$i" -eq "$cur" ] && [ "${STEPS[$i]}" = done ]; }; then
+      if   [ "$i" -lt "$cur" ] || { [ "$i" -eq "$cur" ] && [ "${STEPS[$i]}" = "done" ]; }; then
         printf '      %s✔%s  %s\n' "$G" "$R" "${NAMES[$i]}"
       elif [ "$i" -eq "$cur" ]; then
         spin='◐◓◑◒'; s=${spin:$((el % 4)):1}
@@ -43,6 +43,6 @@ while :; do
       | cut -c1-$((cols - 8)) | sed "s/^/      $D/; s/\$/$R/"
   })
   printf '\e[H%s\e[J' "${frame//$'\n'/$'\e[K\n'}"   # redraw in place, no flicker
-  [ "$cur" -ge 0 ] && [ "${STEPS[$cur]}" = done ] && { sleep 3; exit 0; }
+  [ "$cur" -ge 0 ] && [ "${STEPS[$cur]}" = "done" ] && { sleep 3; exit 0; }
   sleep 1
 done

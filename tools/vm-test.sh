@@ -8,6 +8,9 @@
 #
 # Options (any order):  --window  show the VM in a window (needs qemu-ui-gtk); at the end the
 #                                 installed desktop stays open until you close the window
+#                       --luks    install the way the guided installer does: the answers
+#                                 come pre-filled, the disk is LUKS-encrypted, and the test
+#                                 types the disk passphrase at every boot of the VM
 #                       --clean   when the test ends, delete the VM and work files (logs are kept in
 #                                 <work dir>-logs; the ISO is deleted only after a passing run)
 #
@@ -27,9 +30,9 @@ W="${VMTEST_DIR:-$HOME/.cache/arch-station-vmtest}"
 CACHE="$ROOT/cache"
 SSH_PORT=2299 HTTP_PORT=8799 PW=vmtest
 
-WINDOW=0 CLEAN=0 ARGS=()
+WINDOW=0 CLEAN=0 LUKS=0 ARGS=()
 for a in "$@"; do
-  case "$a" in --window) WINDOW=1 ;; --clean) CLEAN=1 ;; *) ARGS+=("$a") ;; esac
+  case "$a" in --window) WINDOW=1 ;; --clean) CLEAN=1 ;; --luks) LUKS=1 ;; *) ARGS+=("$a") ;; esac
 done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 
@@ -73,6 +76,7 @@ o=[w["output"] for w in q("get_workspaces") if w["focused"]]
 r=[x["rect"] for x in q("get_outputs") if o and x["name"]==o[0]]
 print("%dx%d" % (r[0]["width"], r[0]["height"]) if r else "")' 2>/dev/null) || RES=""
   RES="${VMTEST_RES:-${RES:-1920x1080}}"
+  # shellcheck disable=SC2054  # one QEMU option, its commas belong to it
   DISPLAY_OPT=(-display gtk,zoom-to-fit=on,grab-on-hover=on,show-tabs=off -full-screen)
   VGA=(-vga none -device "VGA,edid=on,xres=${RES%x*},yres=${RES#*x}")
 fi
@@ -82,7 +86,8 @@ fi
 # stay exactly as on real hardware. The port forward on $SSH_PORT is kept for manual use.
 VSOCK_CID=3
 SSH=(ssh -i "$W/id_test" -o ProxyCommand="/usr/lib/systemd/systemd-ssh-proxy vsock/$VSOCK_CID 22" -o ProxyUseFdpass=yes
-     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 dev@vsock/$VSOCK_CID)
+     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 "dev@vsock/$VSOCK_CID")
+# shellcheck disable=SC2054
 QEMU_COMMON=(-enable-kvm -cpu host -m 6144 -smp 4 -machine q35
   -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE"
   -drive if=pflash,format=raw,file="$W/vars.fd"
@@ -101,6 +106,17 @@ PY
   uv run -q --with pillow python -c "from PIL import Image; import sys; Image.open('$W/shot.ppm').save('$1')" 2>/dev/null \
     || cp "$W/shot.ppm" "${1%.png}.ppm"
 }
+# type_passphrase: --luks only. Types the disk passphrase on the VM's keyboard (QEMU monitor).
+# boot_disk repeats it until ssh answers: the prompt shows up some seconds after power-on.
+type_passphrase() {
+  python3 - "$W/monitor.sock" "$PW$PW" <<'PY'
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(65536)
+for ch in sys.argv[2]:
+    s.sendall(f"sendkey {ch}\n".encode()); time.sleep(0.15)
+s.sendall(b"sendkey ret\n"); time.sleep(0.5); s.close()
+PY
+}
 stop_vm() { [ -f "$W/qemu.pid" ] && kill "$(cat "$W/qemu.pid")" 2>/dev/null || true; rm -f "$W/qemu.pid"; }
 # shutdown_vm: clean poweroff so the guest flushes its disk (a plain kill loses the last writes),
 # falling back to stop_vm after 90 s.
@@ -118,6 +134,13 @@ boot_disk() {
     -device vhost-vsock-pci,guest-cid=$VSOCK_CID \
     -serial file:"$W/serial-disk.log" "${bg[@]}" -pidfile "$W/qemu.pid" &
   [ "$WINDOW" = 1 ] || wait $!
+  if [ "$LUKS" = 1 ] || [ -f "$W/luks" ]; then
+    local t=0
+    until "${SSH[@]}" true 2>/dev/null; do
+      [ $(( t % 15 )) -eq 10 ] && { type_passphrase || true; }
+      sleep 5; t=$((t+5)); [ $t -lt 300 ] || die "encrypted system did not come up on ssh (see $W/serial-disk.log)"
+    done
+  fi
   wait_ssh 300 || die "installed system did not come up on ssh (see $W/serial-disk.log)"
 }
 
@@ -166,10 +189,18 @@ set -x
 H=http://10.0.2.2:$HTTP_PORT
 mkdir -p /root/usb && curl -fsS \$H/bundle.tgz | tar -xzf - -C /root/usb
 # archinstall's own layout suggestion for the VM disk (= "best-effort default layout"), unencrypted
-python3 /root/usb/arch-station/install/disk-layout.py /dev/vda plain > /root/disk.json || { echo "VMTEST-INSTALL-RC=disk-layout"; poweroff; }
-cat /root/disk.json
-printf 'arch-station\n$PW\n$PW\n\n' | ARCH_STATION_DISK_JSON=/root/disk.json bash /root/usb/arch-station/install/live-install.sh
-rc=\$?
+if [ "$LUKS" = 1 ]; then
+  # The guided installer's path: answers pre-filled (as install/wizard.sh passes them), LUKS disk.
+  ARCH_STATION_HOST=arch-station ARCH_STATION_PW_HASH="\$(openssl passwd -6 '$PW')" ARCH_STATION_DISK=/dev/vda \\
+    ARCH_STATION_LUKS_PW='$PW$PW' ARCH_STATION_USER=dev bash /root/usb/arch-station/install/live-install.sh
+  rc=\$?
+  rm -f /mnt/home/dev/.xprofile /mnt/archinstall/home/dev/.xprofile   # no setup window: the test runs bootstrap over ssh
+else
+  python3 /root/usb/arch-station/install/disk-layout.py /dev/vda plain > /root/disk.json || { echo "VMTEST-INSTALL-RC=disk-layout"; poweroff; }
+  cat /root/disk.json
+  printf 'arch-station\n$PW\n$PW\n\n' | ARCH_STATION_DISK_JSON=/root/disk.json bash /root/usb/arch-station/install/live-install.sh
+  rc=\$?
+fi
 # test-only access: ssh key + passwordless sudo for dev, sshd on
 T=/mnt; [ -f \$T/etc/arch-release ] || T=/mnt/archinstall
 install -d -m 700 -o 1000 -g 1000 \$T/home/dev/.ssh
@@ -192,6 +223,7 @@ RUN
     -serial file:"$W/serial-install.log" || die "phase 1 VM failed/timed out (see $W/serial-install.log)"
   kill "$HTTP_PID" 2>/dev/null || true; HTTP_PID=""
   grep -a 'VMTEST-INSTALL-RC=0' "$W/serial-install.log" >/dev/null || die "live-install.sh failed (see $W/serial-install.log)"
+  rm -f "$W/luks"; [ "$LUKS" = 1 ] && touch "$W/luks"   # later runs (verify, open) know to type the passphrase
   log "phase 1 ok: installed"
 }
 

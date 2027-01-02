@@ -37,7 +37,18 @@ case "${1:-help}" in
   capture)   exec "$R/tools/capture.sh" ;;
   bootstrap) shift; exec "$R/bootstrap.sh" "$@" ;;
   secrets)   exec "$R/tools/make-secrets.sh" ;;
-  verify)    R="$R" exec bash "$R/tools/vm-verify.sh" ;;
+  verify)    export R; exec bash "$R/tools/vm-verify.sh" ;;
+  drift)     # the weekly timer (station-verify.timer): verify without root, notify on a difference
+    log="$HOME/.local/state/arch-station/drift.log"; mkdir -p "$(dirname "$log")"
+    export R; out="$(VERIFY_NOSUDO=1 bash "$R/tools/vm-verify.sh" 2>&1)"; n=$?
+    { date -Is; echo "$out"; } > "$log"
+    if [ "$n" -gt 0 ]; then
+      notify-send -u critical "station: $n check(s) differ from the repo" "$(grep '^FAIL' <<<"$out" | head -6)
+Details: station verify" 2>/dev/null
+    fi
+    grep -E '^(FAIL|----)' <<<"$out"; exit "$n" ;;
+  secure-boot) shift; exec "$R/tools/secure-boot.sh" "$@" ;;
+  tpm-unlock)  shift; exec "$R/tools/tpm-unlock.sh" "$@" ;;
   vm-test)   shift; exec "$R/tools/vm-test.sh" "$@" ;;
   status)    git -C "$R" status -sb; git -C "$R" log --oneline -5 ;;
   path)      echo "$R" ;;
@@ -55,12 +66,17 @@ case "${1:-help}" in
 station [-p <profile>] <command>     profile: $PROFILE   repo: $R
   update      Arch news since the last upgrade, then paru -Syu + flatpak; flags reboot/.pacnew
   stick       wizard: build or refresh the USB install stick
+              (an existing stick updates itself: sudo bash <stick>/update)
   capture     copy this machine's config into the repo (then: git diff, commit)
   bootstrap   re-apply steps: station bootstrap dotfiles services ...
   secrets     re-encrypt the personal secrets (personal/secrets.tar.gpg)
   verify      check this machine matches the repo (packages, files, services, firewall)
+  drift       the same without root, with a desktop notification (runs weekly by a timer)
+  secure-boot status | setup: own keys + signed unified kernel images (then Secure Boot on)
+  tpm-unlock  enroll | remove: unlock the disk with the TPM, the passphrase stays for recovery
   vm-test     full install + bootstrap + checks in a throwaway VM
-              [--window] watch it, [--clean] delete it afterwards; "vm-test open" reopens the
+              [--window] watch it, [--clean] delete it afterwards, [--luks] the encrypted
+              path the guided installer uses; "vm-test open" reopens the
               last VM to try it by hand, "vm-test clean" deletes it
   status      git status + recent commits
   path        print the repo path (cd "\$(station path)")
