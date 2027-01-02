@@ -8,6 +8,17 @@ on:
 permissions:
   contents: read
 jobs:
+  stick-test:
+    # Builds a real stick on a disk image and runs the stick updater on it (tools/stick-test.sh).
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[vm-test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gdisk dosfstools exfatprogs parted git curl
+      - name: Build a stick on a disk image, then update it
+        run: sudo STICK_TEST_BRANCH="${{ github.ref_name }}" tools/stick-test.sh
   vm-test:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[vm-test]')
     runs-on: ubuntu-latest
