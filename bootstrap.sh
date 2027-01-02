@@ -24,7 +24,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PERSONAL="$HERE/personal"
-STEPS=(packages aur flatpak vscode dotfiles system services desktop secrets personal vpn tailnet finish)
+STEPS=(packages aur flatpak vscode dotfiles system services desktop secrets personal vpn tailnet extensions finish)
 BACKUP="$HOME/.local/state/arch-station/backup-$(date +%Y%m%d-%H%M%S)"
 MOONLIGHT_CONF="$HOME/.config/Moonlight Game Streaming Project/Moonlight.conf"   # native moonlight-qt
 
@@ -325,12 +325,30 @@ step_tailnet() {
   tailscale status | head -5
 }
 
+step_extensions() {
+  # docs/extensions.md: the locked extensions of the overlay (personal/extensions.lock), in order.
+  # A refused one is skipped and recorded (~/.local/state/arch-station/extensions-failed).
+  [ -f "$PERSONAL/extensions.lock" ] || [ -f "$PERSONAL/extensions.txt" ] || return 0
+  log "extensions: personal/extensions.lock"
+  # shellcheck disable=SC2034  # R: the repo root tools/ext-lib.sh reads
+  local R="$HERE"
+  # shellcheck disable=SC1091
+  . "$HERE/tools/ext-lib.sh"
+  # shellcheck disable=SC1091
+  . "$HERE/tools/ext-apply.sh"
+  ext_apply_all
+}
+
 step_finish() {
   log "done"
   [ -d "$BACKUP" ] && echo "  Replaced files were backed up to $BACKUP"
   if [ -s "$AUR_FAILED" ]; then
     warn "AUR packages that did NOT build: $(paste -sd' ' "$AUR_FAILED")"
     echo "    The rest is installed. Try them again later:  ~/arch-station/bootstrap.sh aur"
+  fi
+  if [ -s "$HOME/.local/state/arch-station/extensions-failed" ]; then
+    warn "extensions NOT applied:"; sed 's/^/    /' "$HOME/.local/state/arch-station/extensions-failed"
+    echo "    The rest is installed. Again later:  ~/arch-station/bootstrap.sh extensions"
   fi
   cat <<MSG
   - Log out and back in (Super+Shift+e) so i3, the bar, fonts and the docker group apply.

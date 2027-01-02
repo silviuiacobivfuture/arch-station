@@ -65,6 +65,13 @@ if [ -f "$R/personal/config.env" ] && grep -q '^VPN_SPLIT_ROUTES=' "$R/personal/
   done
 fi
 
+# extensions (docs/extensions.md): the locked ones, their files, units and own checks
+if [ -f "$R/tools/ext.sh" ]; then
+  out="$(bash "$R/tools/ext.sh" verify 2>&1)"
+  [ -z "$out" ] || echo "$out"
+  fails=$((fails + $(grep -c '^FAIL' <<<"$out")))
+fi
+
 # repo hygiene
 check "repo check-clean passes" bash -c "cd $R && tools/check-clean.sh"
 
